@@ -222,7 +222,7 @@ class ManifestParser:
         for req_str in raw_project_deps:
             if not isinstance(req_str, str):
                 raise ManifestParseError(str(path), "Expected string entries in [project].dependencies.")
-            name = self._extract_req_name(req_str)
+            name = self._extract_req_name(req_str, path)
             if name:
                 deps.production.add(name)
 
@@ -238,7 +238,7 @@ class ManifestParser:
             for req_str in req_list:
                 if not isinstance(req_str, str):
                     raise ManifestParseError(str(path), f"Expected string entries in [project.optional-dependencies.{group}].")
-                name = self._extract_req_name(req_str)
+                name = self._extract_req_name(req_str, path)
                 if name:
                     target_set.add(name)
 
@@ -247,7 +247,7 @@ class ManifestParser:
         deps.dependency_group_requirements.extend(resolved_groups)
         for _group, req_list in resolved_groups:
             for req_item in req_list:
-                name = self._extract_req_name(req_item)
+                name = self._extract_req_name(req_item, path)
                 if name:
                     deps.development.add(name)
 
@@ -277,7 +277,7 @@ class ManifestParser:
             if isinstance(flit_reqs, list):
                 for req_str in flit_reqs:
                     if isinstance(req_str, str):
-                        name = self._extract_req_name(req_str)
+                        name = self._extract_req_name(req_str, path)
                         if name:
                             deps.production.add(name)
 
@@ -442,7 +442,7 @@ class ManifestParser:
             if line.startswith("-"):
                 continue
 
-            name = self._extract_req_name(line)
+            name = self._extract_req_name(line, path)
             if name:
                 if is_dev:
                     deps.development.add(name)
@@ -470,7 +470,7 @@ class ManifestParser:
         if cfg.has_section("options"):
             install_reqs = cfg.get("options", "install_requires", fallback="")
             for line in install_reqs.splitlines():
-                name = self._extract_req_name(line)
+                name = self._extract_req_name(line, path)
                 if name:
                     deps.production.add(name)
 
@@ -479,7 +479,7 @@ class ManifestParser:
                 is_dev = extra.lower() in {"dev", "test", "docs"}
                 target_set = deps.development if is_dev else deps.optional
                 for line in val.splitlines():
-                    name = self._extract_req_name(line)
+                    name = self._extract_req_name(line, path)
                     if name:
                         target_set.add(name)
         deps.manifest_sources.append(path)
@@ -504,11 +504,36 @@ class ManifestParser:
             cleaned = cleaned[1:-1].strip()
         return cleaned
 
-    def _extract_req_name(self, req_str: str) -> Optional[str]:
-        """Extract clean distribution name from requirement specification."""
+    def _extract_req_name(self, req_str: str, path: Optional[Path] = None) -> Optional[str]:
+        """Extract clean distribution name from requirement specification.
+
+        When ``packaging`` is available, a requirement it rejects is malformed and raises
+        ``ManifestParseError`` instead of being recorded by prefix. The regex name-only
+        fallback is used only when ``packaging`` is unavailable.
+        """
         clean = req_str.strip()
         if not clean or clean.startswith("#"):
             return None
+
+        # Inline comment removal
+        if " #" in clean:
+            clean = clean.split(" #", 1)[0].strip()
+
+        if Requirement is not None:
+            try:
+                req = Requirement(clean)
+            except Exception as exc:
+                raise ManifestParseError(
+                    str(path) if path is not None else "<unknown>",
+                    f"Invalid requirement {clean!r}: {exc}",
+                ) from exc
+            return normalize_distribution_name(req.name)
+
+        # Fallback regex extraction (only when packaging is unavailable)
+        m = re.match(r"^([A-Za-z0-9_\-\.]+)", clean)
+        if m:
+            return normalize_distribution_name(m.group(1))
+        return None
 
         # Inline comment removal
         if " #" in clean:
