@@ -637,6 +637,43 @@ class TestCliCheckExternal:
         assert "requests" in res_cfg.output
         assert "pytest" in res_cfg.output
 
+    def test_cli_check_external_uninstalled_non_strict_does_not_claim_success(self, tmp_path: Path) -> None:
+        """Non-strict mode must not print the green success line when an import is uninstalled."""
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname="sample"\nversion="0.1"\ndependencies=["nonexistent-xyz123"]\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "buttress.toml").write_text('packages = ["sample"]\n', encoding="utf-8")
+        src_dir = tmp_path / "sample"
+        src_dir.mkdir()
+        (src_dir / "__init__.py").write_text("", encoding="utf-8")
+        (src_dir / "main.py").write_text("import nonexistent_xyz123\n", encoding="utf-8")
+
+        ctx = ApplicationContext(project_root=tmp_path)
+        runner = CliRunner()
+        result = runner.invoke(check_external_cmd, obj=ctx)
+        assert result.exit_code == 0
+        assert "All external imports are installed and declared" not in result.output
+        assert "Uninstalled external imports found" in result.output
+        assert "nonexistent_xyz123" in result.output
+
+    def test_cli_check_external_uninstalled_strict_fails(self, tmp_path: Path) -> None:
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname="sample"\nversion="0.1"\ndependencies=["nonexistent-xyz123"]\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "buttress.toml").write_text('packages = ["sample"]\n', encoding="utf-8")
+        src_dir = tmp_path / "sample"
+        src_dir.mkdir()
+        (src_dir / "__init__.py").write_text("", encoding="utf-8")
+        (src_dir / "main.py").write_text("import nonexistent_xyz123\n", encoding="utf-8")
+
+        ctx = ApplicationContext(project_root=tmp_path)
+        runner = CliRunner()
+        result = runner.invoke(check_external_cmd, ["--strict"], obj=ctx)
+        assert result.exit_code == 1
+        assert "External dependency check failed" in result.output
+
     def test_check_external_include_dev_expands_groups_without_changing_other_dependencies(
         self, tmp_path: Path
     ) -> None:
