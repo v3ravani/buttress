@@ -114,3 +114,102 @@
 - **Closed / Reopened Issues:** `0` (no issue was closed or reopened).
 - **Source / Test / Config Modifications:** `0` (`git diff origin/main..HEAD` touches only `audit/`).
 - **`main` Branch:** Unchanged at `af540bef8839f6b805df33462d428d3de54c8220`.
+
+---
+
+# Second-Pass Cleanup Review (2026-12-01 — Pass 2)
+
+> **Note:** The first-pass report above is preserved verbatim for historical traceability. This second pass documents the additional splits (`#80`, `#81`), severity reassessments (`#65`, `#74`), and final `20`-issue backlog (`#62`–`#81`) verified on `2026-12-01`.
+
+## 8. Issues Re-Examined
+
+- **#68** (Contracts Audit UI `evaluation_errors` vs Help Panel SARIF command)
+- **#79** (SARIF 0-based `startColumn`/`endColumn` vs Mermaid `_sanitize_id()` collisions)
+- **#65** (`ProtectedContract` & `AcyclicSiblingsContract` `IgnoreRule.matched` state leak & `any(...)`)
+- **#74** (`CacheManager._recover_corrupt_cache()` Windows open-handle unlink behavior)
+- **#62–#81** (Full backlog duplication, grouping, cross-link, label, and acceptance-criteria check)
+
+---
+
+## 9. Corrections Made to #68 and #79 & New Issues Created
+
+### 9.1 Issue #68 Split -> New Issue #80
+- **Change to #68:** Re-scoped **#68** (`[Bug][P2] Web UI Contracts Audit: hides audit.evaluation_errors in audit panel`) solely to `src/buttress/server/static/js/views/contracts.js:503-514`.
+- **New Issue [#80](https://github.com/v3ravani/buttress/issues/80):** `[Bug][P3] Web UI Help Panel: displays invalid 'buttress report --format sarif' CLI command` (`bug` label).
+- **Rationale:** `contracts.js` (`evaluation_errors` rendering) and `help_panel.js:56` (`buttress report --format sarif -o buttress.sarif` vs `report_cmd.py:22, 50`) touch unrelated views, fixes, and Playwright test cases.
+
+### 9.2 Issue #79 Split -> New Issue #81
+- **Change to #79:** Re-scoped **#79** (`[Bug][P2] SARIF exporter: emits 0-based SourceLocation column coordinates as 1-based startColumn/endColumn`) solely to `src/buttress/infrastructure/exporters/sarif.py:33, 37` (follow-up to `#18`).
+- **New Issue [#81](https://github.com/v3ravani/buttress/issues/81):** `[Bug][P3] Mermaid exporter: _sanitize_id() collides dotted and underscore module names` (`bug` label).
+- **Rationale:** `sarif.py` and `mermaid.py` have independent implementations, outputs, and unit tests.
+
+---
+
+## 10. Severity Reassessment Decisions (#65 and #74)
+
+### 10.1 Issue #65 — Reassessed `P1 -> P2`
+- **Reasoning:** Direct inspection of `ProtectedContract.evaluate()` (`src/buttress/contracts/protected.py:70-125`) and `AcyclicSiblingsContract.evaluate()` (`src/buttress/contracts/acyclic_siblings.py:105-187`) plus live reproduction confirmed that `IgnoreRule.matches_edge()` still evaluates accurately on every edge. Real architecture violations are **never hidden or incorrectly suppressed** (`('protected_client.bad_secret.impl', 'error')` was still emitted on Run 2). Only `unmatched_ignore` stale-rule warnings are lost on reused contract instances (and `any(...)` short-circuiting only affects overlapping ignore rules' `matched` flag). Thus **P2** accurately reflects the impact.
+
+### 10.2 Issue #74 — Reassessed `P1 -> P2`
+- **Reasoning:** Live Windows (`win32`) reproduction showed that:
+  1. Pre-session header corruption (`metadata.sqlite3` overwritten with invalid bytes before `with cm.session():`) **is** recovered cleanly on Windows (`verify() == True`).
+  2. `CacheManager.session()` (`src/buttress/infrastructure/cache/manager.py:136-137`) falls back cleanly to an uncached `ExitStack()`, preserving analysis correctness and preventing data corruption.
+  3. The failure occurs specifically when `_recover_corrupt_cache()` runs **mid-session** while `self._store` holds an open SQLite handle on Windows, causing `db_path.unlink(missing_ok=True)` to fail with `PermissionError` (`WinError 32`) and silently swallow `OSError`, leaving the corrupt file on disk and degrading cache persistence/performance. Thus **P2** accurately reflects the impact.
+
+---
+
+## 11. Source Files, Reproduction Evidence & Unverified Items
+
+- **Source Files & Functions Inspected (Pass 2):**
+  - `src/buttress/contracts/protected.py:70-126` (`ProtectedContract.evaluate`)
+  - `src/buttress/contracts/acyclic_siblings.py:105-187` (`AcyclicSiblingsContract.evaluate`)
+  - `src/buttress/infrastructure/cache/manager.py:36-46, 121-144` (`CacheManager._recover_corrupt_cache`, `session`)
+  - `src/buttress/server/static/js/views/contracts.js:495-525`
+  - `src/buttress/server/static/js/views/help_panel.js:45-68`
+  - `src/buttress/cli/commands/report_cmd.py:1-85`
+  - `src/buttress/infrastructure/exporters/sarif.py:29-43`
+  - `src/buttress/infrastructure/exporters/mermaid.py:13-48`
+- **Reproduction Evidence (Pass 2):**
+  - `#65` live test: Run 1 & Run 2 both emitted `('protected_client.bad_secret.impl', 'error')`; Run 2 omitted `unmatched_ignore`.
+  - `#74` live Windows test: pre-session corrupt DB recovered (`b'SQLite format 3...'`, `verify() == True`), whereas mid-session `_recover_corrupt_cache()` left `db.exists() == True`.
+- **Could Not Be Verified Locally:** Native Linux execution of `mypy` and POSIX `O_NOFOLLOW`/`dir_fd` symlink tests (Linux CI status taken from GitHub Actions run `46644794175`).
+
+---
+
+## 12. Final Issue Count & Open Backlog (`20` Open Issues: `#62`–`#81`)
+
+- **Breakdown:** `4` **P1**, `14` **P2**, `2` **P3** (`0` duplicates, `0` closed/reopened, all labeled `bug`).
+
+| Order | Issue | Priority | Area | Summary |
+| --- | --- | --- | --- | --- |
+| 1 | **#62** | **P1** | Remediation | `TransactionManager` transaction-level locking & rollback parity validation |
+| 2 | **#64** | **P1** | Security | `CustomRemediationRule._get_file_and_source()` path containment |
+| 3 | **#72** | **P1** | Contracts | `ModulePolicyContract` identical SHA-256 fingerprints on same edge |
+| 4 | **#66** | **P1** | VCS | `GitAdapter` doubles nested subdirectory paths when `repo_dir != toplevel` |
+| 5 | **#63** | **P2** | Typing | Windows `mypy --strict` 9 errors in `transaction.py` (prerequisite for `#69` Windows CI) |
+| 6 | **#69** | **P2** | CI | `tests/parity` and Windows `mypy --strict` omitted from GitHub Actions |
+| 7 | **#65** | **P2** | Contracts | `ProtectedContract` & `AcyclicSiblingsContract` `IgnoreRule.matched` state leak |
+| 8 | **#74** | **P2** | Cache | `CacheManager._recover_corrupt_cache()` mid-session Windows handle unlink |
+| 9 | **#70** | **P2** | Remediation | `ConflictDetector` asymmetric zero-width overlap & unnormalized paths |
+| 10 | **#71** | **P2** | Remediation | `SemanticImportTransformer` UTF-8 byte offsets used as character offsets |
+| 11 | **#73** | **P2** | Suppressions | `SuppressionManager.filter_findings()` `is_used=True` state leak |
+| 12 | **#75** | **P2** | Analysis | `ManifestParser.parse_pyproject()` `AttributeError` on malformed `[tool.flit]` |
+| 13 | **#67** | **P2** | Server/API | Remediation endpoints return HTTP `500` on `UnresolvedModuleError` |
+| 14 | **#76** | **P2** | Server | `ButtressServer` IPv6 loopback `::1` bind failure |
+| 15 | **#77** | **P2** | Server | `metadata.py` leaks target repo commit & `pyproject`/`docs` in wheel/`.venv` |
+| 16 | **#78** | **P2** | SDK/Config | `Project` `update_settings()` & contract CRUD bypass `includes`/profile merging |
+| 17 | **#68** | **P2** | Web UI | Contracts Audit UI omits `audit.evaluation_errors` |
+| 18 | **#79** | **P2** | Exporters | `sarif.py` 0-based `SourceLocation` columns emitted as 1-based `startColumn`/`endColumn` |
+| 19 | **#80** | **P3** | Web UI | Help panel displays invalid `buttress report --format sarif` CLI command |
+| 20 | **#81** | **P3** | Exporters | `mermaid.py` `_sanitize_id()` collides dotted & underscore module names |
+
+---
+
+## 13. Pass-2 Integrity Verification
+
+- **Issues Created in Pass 2:** `#80`, `#81`
+- **Issues Edited in Pass 2:** `#65`, `#68`, `#74`, `#79`
+- **Closed / Reopened Issues:** `0`
+- **Source / Test / Config Files Modified:** `0`
+- **`main` Branch:** Unchanged at `af540bef8839f6b805df33462d428d3de54c8220`
+- **Other Audit Reports Modified:** `0` (only `audit/1dec-issue-cleanup.md` updated on `audit-reports`)
