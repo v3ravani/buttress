@@ -64,13 +64,31 @@ def extract_buttress_section(raw_data: dict[str, Any], file_path: Path) -> dict[
     """Extract Buttress configuration table depending on whether file is pyproject.toml or buttress.toml."""
     if file_path.name == "pyproject.toml":
         tool_section = raw_data.get("tool", {})
+
+        if not isinstance(tool_section, dict):
+            raise ConfigurationError(
+                f"[tool] in '{file_path}' must be a TOML table.",
+                resource=str(file_path),
+            )
+
         if "buttress" not in tool_section:
             raise ConfigurationError(
                 f"No [tool.buttress] table found in '{file_path}'.",
                 resource=str(file_path),
                 remediation="Add [tool.buttress] to your pyproject.toml or use a standalone buttress.toml.",
             )
-        return cast(dict[str, Any], tool_section["buttress"])
+
+        buttress_section = tool_section["buttress"]
+
+        if not isinstance(buttress_section, dict):
+            raise ConfigurationError(
+                f"[tool.buttress] in '{file_path}' must be a TOML table.",
+                resource=str(file_path),
+                remediation="Define [tool.buttress] as a TOML table instead of a scalar or array.",
+            )
+
+        return buttress_section
+
     return raw_data
 
 
