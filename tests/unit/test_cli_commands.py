@@ -278,6 +278,11 @@ class TestCliCommands:
                 '# keep project comment\n[project]\nname = "sample"\n',
                 True,
             ),
+            (
+                "pyproject.toml",
+                '# keep ruff comment\n[project]\nname = "sample"\n\n[tool.ruff]\nline-length = 100\n',
+                True,
+            ),
         ],
     )
     def test_cli_mod_delete_missing_preserves_config_bytes(
@@ -301,6 +306,94 @@ class TestCliCommands:
 
         assert result.exit_code == 0
         assert "Module boundary 'missing.mod' was not found in configuration." in result.output
+        assert config_file.read_bytes() == original_bytes
+        if config_name == "pyproject.toml" and "[tool.buttress]" not in config_content:
+            assert b"[tool.buttress]" not in config_file.read_bytes()
+
+    @pytest.mark.parametrize(
+        ("config_name", "config_content"),
+        [
+            (
+                "buttress.toml",
+                '# keep header\nsource_roots = ["src"]\n\n'
+                '[[modules]]\npath = "pkg.existing"\ndepends_on = ["pkg.core"] # keep inline\n',
+            ),
+            (
+                "pyproject.toml",
+                '[project]\nname = "sample"\n\n[tool.buttress]\n'
+                'source_roots = ["src"]\n\n'
+                '[[tool.buttress.modules]]\npath = "pkg.existing"\ndepends_on = ["pkg.core"]\n',
+            ),
+        ],
+    )
+    def test_cli_mod_delete_missing_with_existing_modules_skips_write(
+        self,
+        cli_runner: CliRunner,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        config_name: str,
+        config_content: str,
+    ) -> None:
+        """Deleting a missing module when other modules exist performs no write and keeps bytes."""
+        import buttress.utils.atomic_write as atomic_write_mod
+
+        config_file = tmp_path / config_name
+        config_file.write_text(config_content, encoding="utf-8")
+        original_bytes = config_file.read_bytes()
+
+        writes: list[Path] = []
+        real_atomic_write = atomic_write_mod.atomic_write_bytes
+
+        def spy_atomic_write(target: Path, *args: object, **kwargs: object) -> None:
+            writes.append(target)
+            real_atomic_write(target, *args, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(atomic_write_mod, "atomic_write_bytes", spy_atomic_write)
+
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "--config", str(config_file), "mod", "delete", "missing.mod"],
+        )
+
+        assert result.exit_code == 0
+        assert "Module boundary 'missing.mod' was not found in configuration." in result.output
+        assert config_file.read_bytes() == original_bytes
+        assert "pkg.existing" in config_file.read_text(encoding="utf-8")
+        assert writes == []
+
+    @pytest.mark.parametrize(
+        ("config_content", "is_buttress_table"),
+        [
+            ('tool = "invalid"\n', False),
+            ('[tool]\nbuttress = ["invalid"]\n', True),
+        ],
+    )
+    def test_cli_mod_delete_rejects_malformed_pyproject_tables(
+        self,
+        cli_runner: CliRunner,
+        tmp_path: Path,
+        config_content: str,
+        is_buttress_table: bool,
+    ) -> None:
+        """Malformed [tool] or [tool.buttress] tables fail with ConfigurationError instead of no-op."""
+        config_file = tmp_path / "pyproject.toml"
+        config_file.write_text(config_content, encoding="utf-8")
+        original_bytes = config_file.read_bytes()
+
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "--config", str(config_file), "mod", "delete", "missing.mod"],
+        )
+
+        # Rich strips bracketed TOML table names (e.g. [tool]) as markup tags in CLI error output.
+        assert result.exit_code == 3
+        assert "CFG_INVALID" in result.output
+        assert "must be a TOML table." in result.output
+        if is_buttress_table:
+            assert "scalar or array" in result.output
+        else:
+            assert "scalar or array" not in result.output
+        assert "was not found in configuration." not in result.output
         assert config_file.read_bytes() == original_bytes
 
     def test_cli_mod_delete_existing_pyproject_module(self, cli_runner: CliRunner, tmp_path: Path) -> None:

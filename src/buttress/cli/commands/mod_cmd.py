@@ -16,6 +16,7 @@ from rich.table import Table
 from buttress.application.context import ApplicationContext
 from buttress.configuration.discovery import find_config_file
 from buttress.configuration.loader import load_config, load_raw_toml
+from buttress.domain.exceptions import ConfigurationError
 
 console = Console()
 err_console = Console(stderr=True)
@@ -159,11 +160,22 @@ def mod_cmd(
         def _modify_delete(raw: dict[str, Any]) -> None:
             if is_pyproject:
                 tool_dict = raw.get("tool")
+                if tool_dict is None:
+                    return
                 if not isinstance(tool_dict, dict):
+                    raise ConfigurationError(
+                        f"[tool] in '{config_file}' must be a TOML table.",
+                        resource=str(config_file),
+                    )
+                if "buttress" not in tool_dict:
                     return
-                t_dict = tool_dict.get("buttress")
+                t_dict = tool_dict["buttress"]
                 if not isinstance(t_dict, dict):
-                    return
+                    raise ConfigurationError(
+                        f"[tool.buttress] in '{config_file}' must be a TOML table.",
+                        resource=str(config_file),
+                        remediation="Define [tool.buttress] as a TOML table instead of a scalar or array.",
+                    )
             else:
                 t_dict = raw
 
