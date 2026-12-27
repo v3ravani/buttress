@@ -113,6 +113,44 @@ def test_transformer_wrap_in_type_checking_matches_tab_indented_block():
     assert "\tfrom mypkg.types import BaseType\n\tfrom mypkg.models import HeavyModel" in modified
 
 
+def test_transformer_wrap_in_type_checking_handles_multiline_header_inline_body():
+    source = (
+        "from typing import TYPE_CHECKING\n"
+        "if (\n"
+        "    TYPE_CHECKING\n"
+        "): import typing_only\n"
+        "import target_mod\n"
+        "x: 'target_mod.T'\n"
+    )
+    modified, _ = SourceCodeTransformer.wrap_in_type_checking(
+        Path("a.py"), source, target_line=5
+    )
+    assert "): import typing_only" in modified
+    assert "if TYPE_CHECKING:\n    import target_mod" in modified
+
+
+def test_transformer_wrap_in_type_checking_skips_inline_suite_after_multiline_block():
+    source = (
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from mypkg.types import BaseType\n"
+        "if (\n"
+        "    TYPE_CHECKING\n"
+        "): import typing_only\n"
+        "from mypkg.models import HeavyModel\n"
+        "x: 'HeavyModel'\n"
+    )
+    modified, _ = SourceCodeTransformer.wrap_in_type_checking(
+        Path("a.py"), source, target_line=7
+    )
+    assert (
+        "if TYPE_CHECKING:\n"
+        "    from mypkg.types import BaseType\n"
+        "    from mypkg.models import HeavyModel"
+    ) in modified
+    assert "): import typing_only" in modified
+
+
 def test_transformer_replaces_module_target():
     source = (
         "from mypkg.internal.crypto import encrypt\n\n"
