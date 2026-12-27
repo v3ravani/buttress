@@ -1086,7 +1086,8 @@ class SourceCodeTransformer:
                     (isinstance(n.test, ast.Name) and n.test.id == "TYPE_CHECKING")
                     or (isinstance(n.test, ast.Attribute) and n.test.attr == "TYPE_CHECKING")
                 )
-                if is_tc:
+                # A single-line suite (`if TYPE_CHECKING: import x`) has no line to append to.
+                if is_tc and n.body[0].lineno != n.lineno:
                     existing_type_checking_if = n
 
         # 1. Compute removal / split edit for the target import
@@ -1123,6 +1124,11 @@ class SourceCodeTransformer:
         if existing_type_checking_if:
             last_body_node = existing_type_checking_if.body[-1]
             insert_line = getattr(last_body_node, "end_lineno", last_body_node.lineno)
+            # Reuse the exact leading whitespace of the existing guarded suite (spaces or tabs),
+            # not a fixed 4 spaces.
+            first_body_node = existing_type_checking_if.body[0]
+            body_indent = lines[first_body_node.lineno - 1][: first_body_node.col_offset]
+            body_import = "\n".join(body_indent + ln if ln.strip() else "" for ln in stmt_lines)
             edits.append(
                 FileEdit(
                     file_path=file_path,
@@ -1130,7 +1136,7 @@ class SourceCodeTransformer:
                     start_col=len(lines[insert_line - 1]),
                     end_line=insert_line,
                     end_col=len(lines[insert_line - 1]),
-                    replacement="\n" + indented_import,
+                    replacement="\n" + body_import,
                     original_text="",
                 )
             )
