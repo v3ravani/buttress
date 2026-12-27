@@ -118,9 +118,49 @@ def test_pre_commit_install_in_empty_dir() -> None:
         assert not success2
         assert "already configured" in msg2
 
-        # Force re-install should succeed
+        # Force re-install should succeed idempotently without duplicating hooks
         success3, msg3 = install_pre_commit_hook(tmp_path, force=True)
         assert success3
+        content3 = (tmp_path / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+        assert content3.count("id: buttress") == 1
+
+
+def test_pre_commit_force_replaces_existing_without_duplicates() -> None:
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp_path = Path(tmpdir)
+        cfg = tmp_path / ".pre-commit-config.yaml"
+        cfg.write_text(
+            "repos:\n"
+            "  - repo: https://github.com/astral-sh/ruff-pre-commit\n"
+            "    rev: v0.1.0\n"
+            "    hooks:\n"
+            "      - id: ruff\n"
+            "  - repo: local\n"
+            "    hooks:\n"
+            "      - id: custom-lint\n"
+            "        name: Custom Lint\n"
+            "        entry: custom-lint\n"
+            "        language: system\n"
+            "      - id: buttress\n"
+            "        name: Old Buttress Hook\n"
+            "        entry: buttress check --old\n"
+            "        language: system\n",
+            encoding="utf-8",
+        )
+
+        success, _ = install_pre_commit_hook(tmp_path, force=True)
+        assert success
+        updated = cfg.read_text(encoding="utf-8")
+        assert updated.count("id: buttress") == 1
+        assert "id: ruff" in updated
+        assert "id: custom-lint" in updated
+        assert "name: Buttress Architecture Check" in updated
+        assert "Old Buttress Hook" not in updated
+
+        # Repeated --force remains idempotent
+        success_again, _ = install_pre_commit_hook(tmp_path, force=True)
+        assert success_again
+        assert cfg.read_text(encoding="utf-8").count("id: buttress") == 1
 
 
 def test_pre_commit_install_append_to_existing() -> None:
