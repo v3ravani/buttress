@@ -394,6 +394,18 @@ def public_func():
         symbols = extract_public_interface(code, py_file)
         assert symbols == ["PublicClass", "public_func"]
 
+    def test_extract_annotated_all_list(self, tmp_path: Path) -> None:
+        code = """
+__all__: list[str] = ["PublicApi"]
+def helper(): pass
+class PublicApi: pass
+"""
+        py_file = tmp_path / "annotated_interfaces.py"
+        py_file.write_text(code, encoding="utf-8")
+
+        symbols = extract_public_interface(code, py_file)
+        assert symbols == ["PublicApi"]
+
     def test_extract_fallback_public_symbols(self, tmp_path: Path) -> None:
         code = """
 class MyClass:

@@ -23,6 +23,13 @@ def extract_public_interface(code_text: str, file_path: Path) -> list[str]:
             for target in node.targets:
                 if isinstance(target, ast.Name) and target.id == "__all__":
                     return _extract_strings_from_sequence(node.value)
+        elif (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id == "__all__"
+            and node.value is not None
+        ):
+            return _extract_strings_from_sequence(node.value)
 
     # Second pass: fallback to non-underscore top-level definitions
     public_symbols: list[str] = []
