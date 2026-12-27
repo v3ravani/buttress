@@ -120,6 +120,117 @@ class TestServerEndpoints:
             assert "direct_imports" in data
             assert "direct_dependents" in data
 
+    def test_inspector_stale_error_does_not_overwrite_newer_module(
+        self, running_server: tuple[ButtressServer, str]
+    ) -> None:
+        """A slow failing module request must not overwrite newer module details in inspector.js."""
+        import shutil
+        import subprocess
+
+        _, base_url = running_server
+        with urllib.request.urlopen(f"{base_url}js/views/inspector.js") as resp:
+            assert resp.status == 200
+            inspector_src = resp.read().decode("utf-8")
+
+        assert "catch (err)" in inspector_src
+        catch_section = inspector_src.split("catch (err)", 1)[1]
+        assert "if (isStale() || seq !== selectSeq) return;" in catch_section
+
+        node_bin = shutil.which("node")
+        if node_bin:
+            harness = """
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const src = fs.readFileSync(0, 'utf8');
+let stale = false;
+const deferred = {};
+const makeDeferred = () => {
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+};
+const apiMock = {
+  getModule(id) {
+    if (!deferred[id]) deferred[id] = makeDeferred();
+    return deferred[id].promise;
+  },
+};
+const storeState = { selectedModule: 'pkg.a' };
+const storeMock = {
+  async ensureGraph() {
+    return {
+      nodes: [
+        { id: 'pkg.a', instability: 0.5, afferent_ca: 1, efferent_ce: 1 },
+        { id: 'pkg.b', instability: 0.2, afferent_ca: 2, efferent_ce: 0 },
+      ],
+    };
+  },
+  async ensureCheck() { return { active_violations: [] }; },
+  get() { return storeState; },
+  set(p) { Object.assign(storeState, p); },
+  navigate() {},
+};
+const elements = {};
+class FakeEl {
+  constructor(id) { this.id = id; this._html = ''; this.value = ''; }
+  set innerHTML(v) { this._html = v; }
+  get innerHTML() { return this._html; }
+  addEventListener() {}
+  querySelectorAll(sel) {
+    if (sel === '.item-list-btn') {
+      return ['pkg.a', 'pkg.b'].map((m) => ({
+        getAttribute: () => m,
+        addEventListener: (_ev, fn) => { elements['btn:' + m] = fn; },
+      }));
+    }
+    return [];
+  }
+}
+globalThis.document = {
+  getElementById(id) { return (elements[id] ||= new FakeEl(id)); },
+};
+const body = src
+  .replace(/import\\s+\\{[^}]+\\}\\s+from\\s+[^;]+;\\s*/g, '')
+  .replace('export async function renderInspector', 'async function renderInspector')
+  + '\\nreturn renderInspector;';
+const renderInspector = new Function(
+  'API', 'store', 'copyToClipboard', 'emptyStateHtml', 'escapeHtml', 'severityDotHtml', body
+)(apiMock, storeMock, () => {}, (t, m) => `${t}:${m}`, (s) => String(s), (s) => s);
+
+(async () => {
+  await renderInspector(new FakeEl('root'), { isStale: () => stale });
+  elements['btn:pkg.b']();
+  deferred['pkg.b'].resolve({
+    module_id: 'pkg.b', package: 'pkg', file_path: 'pkg/b.py',
+    instability: 0.2, afferent_ca: 2, efferent_ce: 0, in_cycle: false,
+    direct_imports: [], direct_dependents: [],
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(elements['insp-detail-panel'].innerHTML.includes('pkg.b'));
+
+  deferred['pkg.a'].reject(new Error('Module A failed'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(elements['insp-detail-panel'].innerHTML.includes('pkg.b'));
+  assert.ok(!elements['insp-detail-panel'].innerHTML.includes('Module A failed'));
+
+  delete deferred['pkg.a'];
+  elements['btn:pkg.a']();
+  const beforeStale = elements['insp-detail-panel'].innerHTML;
+  stale = true;
+  deferred['pkg.a'].reject(new Error('Late error after unmount'));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(elements['insp-detail-panel'].innerHTML, beforeStale);
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+            res = subprocess.run(
+                [node_bin, "-e", harness],
+                input=inspector_src,
+                text=True,
+                capture_output=True,
+                check=False,
+            )
+            assert res.returncode == 0, res.stderr
+
     def test_api_get_cycles(self, running_server: tuple[ButtressServer, str]) -> None:
         _, base_url = running_server
         req = urllib.request.Request(f"{base_url}api/v1/cycles")

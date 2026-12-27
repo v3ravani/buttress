@@ -205,6 +205,7 @@ export async function renderInspector(container, { isStale }) {
 
       renderActiveTabBody();
     } catch (err) {
+      if (isStale() || seq !== selectSeq) return;
       detailPanel.innerHTML = `<div class="panel-body text-err">${escapeHtml(err.message)}</div>`;
     }
   }
