@@ -157,16 +157,25 @@ def mod_cmd(
         found = [False]
 
         def _modify_delete(raw: dict[str, Any]) -> None:
-            t_dict = raw.setdefault("tool", {}).setdefault("buttress", {}) if is_pyproject else raw
+            if is_pyproject:
+                tool_dict = raw.get("tool")
+                if not isinstance(tool_dict, dict):
+                    return
+                t_dict = tool_dict.get("buttress")
+                if not isinstance(t_dict, dict):
+                    return
+            else:
+                t_dict = raw
+
             curr_mods = t_dict.get("modules", [])
             initial_len = len(curr_mods)
             new_mods = [m for m in curr_mods if m.get("path") != target_module]
             if len(new_mods) < initial_len:
                 found[0] = True
-            t_dict["modules"] = new_mods
+                t_dict["modules"] = new_mods
 
         from buttress.utils.atomic_write import update_toml_transaction
-        update_toml_transaction(config_file, _modify_delete)
+        update_toml_transaction(config_file, _modify_delete, skip_if_unchanged=True)
         if not found[0]:
             console.print(f"[yellow]Module boundary '{target_module}' was not found in configuration.[/yellow]")
             return

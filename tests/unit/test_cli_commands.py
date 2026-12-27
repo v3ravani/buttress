@@ -259,6 +259,65 @@ class TestCliCommands:
         cfg_text = (project_with_config / "buttress.toml").read_text(encoding="utf-8")
         assert "pkg.sub" not in cfg_text
 
+    @pytest.mark.parametrize(
+        ("config_name", "config_content", "use_explicit_config"),
+        [
+            (
+                "buttress.toml",
+                '# keep standalone comment\nsource_roots = ["src"] # keep inline comment\n',
+                False,
+            ),
+            (
+                "pyproject.toml",
+                '# keep project comment\n[project]\nname = "sample"\n\n[tool.buttress]\n'
+                '# keep Buttress comment\nsource_roots = ["src"] # keep inline comment\n',
+                False,
+            ),
+            (
+                "pyproject.toml",
+                '# keep project comment\n[project]\nname = "sample"\n',
+                True,
+            ),
+        ],
+    )
+    def test_cli_mod_delete_missing_preserves_config_bytes(
+        self,
+        cli_runner: CliRunner,
+        tmp_path: Path,
+        config_name: str,
+        config_content: str,
+        use_explicit_config: bool,
+    ) -> None:
+        """Deleting a missing module leaves either supported TOML config byte-for-byte unchanged."""
+        config_file = tmp_path / config_name
+        config_file.write_text(config_content, encoding="utf-8")
+        original_bytes = config_file.read_bytes()
+        args = ["--root", str(tmp_path)]
+        if use_explicit_config:
+            args.extend(["--config", str(config_file)])
+        args.extend(["mod", "delete", "missing.mod"])
+
+        result = cli_runner.invoke(cli, args)
+
+        assert result.exit_code == 0
+        assert "Module boundary 'missing.mod' was not found in configuration." in result.output
+        assert config_file.read_bytes() == original_bytes
+
+    def test_cli_mod_delete_existing_pyproject_module(self, cli_runner: CliRunner, tmp_path: Path) -> None:
+        """Deleting an existing module from pyproject.toml keeps the established CLI result."""
+        config_file = tmp_path / "pyproject.toml"
+        config_file.write_text(
+            '[tool.buttress]\nsource_roots = ["src"]\n\n'
+            '[[tool.buttress.modules]]\npath = "pkg.sub"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+
+        result = cli_runner.invoke(cli, ["--root", str(tmp_path), "mod", "delete", "pkg.sub"])
+
+        assert result.exit_code == 0
+        assert "Successfully removed module boundary 'pkg.sub'" in result.output
+        assert 'path = "pkg.sub"' not in config_file.read_text(encoding="utf-8")
+
     def test_cli_subcommand_global_option_reordering(self, cli_runner: CliRunner, project_with_config: Path) -> None:
         """Verify global options like --root and -v are accepted after subcommand name."""
         res_check = cli_runner.invoke(cli, ["check", "--root", str(project_with_config)])
