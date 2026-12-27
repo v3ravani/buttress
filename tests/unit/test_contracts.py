@@ -487,6 +487,34 @@ class TestModulePolicyContract:
         assert len(dep_findings) == 1
         assert all("app.secret.sub" not in f.id for f in res.findings)
 
+    @pytest.mark.parametrize("wildcard", ["*", "**"])
+    def test_wildcard_policy_fallback_and_specific_precedence(self, wildcard: str) -> None:
+        fallback = ModulePolicy(path=wildcard, depends_on=("*",), visibility=("pkg.entry",))
+        specific = ModulePolicy(path="pkg.services", is_unchecked=True)
+        contract = ModulePolicyContract(policies=[fallback, specific])
+
+        assert contract._find_matching_policy("pkg.other") is fallback
+        assert contract._find_matching_policy("pkg.services.user") is specific
+        assert contract._is_node_unchecked("pkg.services.user")
+        assert not contract._is_node_unchecked("pkg.other")
+
+        loc = SourceLocation(Path("pkg/caller.py"), 1, 0)
+        graph = DependencyGraph.from_import_statements([
+            ImportStatement("pkg.caller", "pkg.other", loc, ImportKind.DIRECT),
+            ImportStatement("pkg.entry", "pkg.other", loc, ImportKind.DIRECT),
+            ImportStatement("pkg.legacy", "pkg.services.user", loc, ImportKind.DIRECT),
+        ])
+        findings = contract.evaluate(graph).findings
+        assert [f.id for f in findings] == ["visibility_breach_pkg.caller_pkg.other"]
+
+    @pytest.mark.parametrize("wildcard", ["*", "**"])
+    def test_wildcard_unchecked_fallback(self, wildcard: str) -> None:
+        fallback = ModulePolicy(path=wildcard, is_unchecked=True)
+        specific = ModulePolicy(path="pkg.secret", visibility=("pkg.admin",))
+        contract = ModulePolicyContract(policies=[fallback, specific])
+        assert contract._is_node_unchecked("pkg.other")
+        assert not contract._is_node_unchecked("pkg.secret.child")
+
     def test_unchecked_policy_exempt_even_with_wildcard_policy(self) -> None:
         loc = SourceLocation(Path("app/legacy.py"), 1, 0)
         graph = DependencyGraph.from_import_statements(

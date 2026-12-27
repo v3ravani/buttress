@@ -221,7 +221,8 @@ class ModulePolicyContract(BaseContract):
                 target_policy = self._find_matching_policy(tgt_node)
                 if not target_policy or target_policy.is_unchecked:
                     continue
-                if target_policy.matches_source(src_node):
+                # A wildcard fallback does not define a single internal module boundary.
+                if target_policy.path not in ("*", "**") and target_policy.matches_source(src_node):
                     continue
 
                 edge = graph.get_edge(src_node, tgt_node)
@@ -342,13 +343,16 @@ class ModulePolicyContract(BaseContract):
     def _find_matching_policy(self, module_name: str) -> Optional[ModulePolicy]:
         """Find the most specific policy governing module_name."""
         best_match: Optional[ModulePolicy] = None
+        wildcard_match: Optional[ModulePolicy] = None
         best_len = -1
         for policy in self.policies:
             if policy.path in ("*", "**"):
+                if wildcard_match is None:
+                    wildcard_match = policy
                 continue
             if policy.matches_source(module_name):
                 if len(policy.path) > best_len:
                     best_match = policy
                     best_len = len(policy.path)
-        return best_match
+        return best_match or wildcard_match
 
