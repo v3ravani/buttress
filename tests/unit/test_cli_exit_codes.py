@@ -17,9 +17,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from click.testing import CliRunner
 
+from buttress.cli.commands.show_cmd import show
 from buttress.cli.entrypoint import cli
+from buttress.domain.exceptions import PluginLoadError, SecurityTraversalError
 
 
 def test_cli_exit_0_success():
@@ -148,6 +151,27 @@ def test_cli_exit_5_operational_failures_cache_clear_and_install_pre_commit(
     )
     res_install = runner.invoke(cli, ["--root", str(tmp_path), "install", "pre-commit"])
     assert res_install.exit_code == 5
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        SecurityTraversalError("../outside.py", "/project"),
+        PluginLoadError("broken_plugin", "could not import module"),
+    ],
+)
+def test_show_maps_project_open_infrastructure_errors_to_exit_5(tmp_path: Path, monkeypatch, exc) -> None:
+    """show uses the shared exit-code mapping for infrastructure failures."""
+
+    def fail_open(**kwargs):
+        raise exc
+
+    monkeypatch.setattr("buttress.cli.commands.show_cmd.Project.open", fail_open)
+
+    result = CliRunner().invoke(show, [str(tmp_path)])
+
+    assert result.exit_code == 5
+    assert "Operational Error" in result.output
 
 
 def test_cli_contracts_audit_configuration_error_exits_3(tmp_path: Path) -> None:
