@@ -9,13 +9,13 @@ Contracts may be declared as TOML array-of-tables (`[[contracts]]`) or grouped b
 Standard optional metadata fields shared across contracts:
 - `name` (string): Human-readable identifier displayed in findings, CLI output, and the Web UI.
 - `severity` (`"error" | "warning" | "info" | "hint"`, default `"error"`): Determines violation severity and CI failure eligibility (`treat_warnings_as_errors`).
-- `description` (string): Architectural rationale surfaced in `buttress explain` and remediation impact panes.
+- `rationale` (string): Architectural rationale surfaced in `buttress explain` and remediation impact panes.
 - `ignore_imports` (list of strings): Import edges exempted from this contract (`"source.mod -> target.mod"` or a single module pattern). Unmatched exemptions are flagged during `buttress contracts audit`.
 - `unmatched_ignore_severity` (`"error" | "warning" | "info" | "hint"`, default `"warning"`): Severity for `ignore_imports` entries that match no import. The Web UI Contract Builder exposes both fields for `layers`, `forbidden`, `protected`, `independence`, `acyclic_siblings`, and declarative `custom` contracts.
 
 ---
 
-## 2. Built-in Contract Types (7 Canonical Evaluators)
+## 2. Built-in Contract Types
 
 ### 2.1 `forbidden` (`ForbiddenContract`)
 
@@ -30,7 +30,7 @@ When `allow_indirect = false`, even transitive chains (`source -> helper -> forb
 [[contracts]]
 name = "Domain Cannot Depend on Web Framework"
 type = "forbidden"
-description = "Keep core domain logic decoupled from HTTP handlers and FastAPI."
+rationale = "Keep core domain logic decoupled from HTTP handlers and FastAPI."
 source_modules = ["ecommerce.domain"]
 forbidden_modules = ["ecommerce.web", "fastapi"]
 allow_indirect = false
@@ -50,7 +50,7 @@ Protects internal or security-sensitive packages so that only explicitly authori
 [[contracts]]
 name = "Protect Payment Credentials Vault"
 type = "protected"
-description = "Only auth and payment gateway services may access raw credentials."
+rationale = "Only auth and payment gateway services may access raw credentials."
 packages = ["ecommerce.internal.vault"]
 allowed_importers = ["ecommerce.payments.gateway", "ecommerce.auth"]
 severity = "error"
@@ -58,7 +58,7 @@ severity = "error"
 
 ### 2.3 `layers` (`LayersContract`)
 
-Enforces unidirectional downward dependency flow across ordered architectural tiers. Modules in higher layers may import lower layers; lower layers cannot import higher layers or siblings (when `closed = true`).
+Enforces unidirectional downward dependency flow across ordered architectural tiers. Modules in higher layers may import lower layers, and modules within the same layer may import each other. Lower layers cannot import higher layers.
 
 - **Required/Primary fields:** `layers` (ordered list top-to-bottom) or `dimensions` (list of multi-dimensional layer sets)
 - **Optional fields:** `containers` (list of package prefixes), `optional_layers` (list), `exhaustive` (bool), `exhaustive_ignores` (list), `closed` (bool), `ignore_imports`, `unmatched_ignore_severity`, `severity`
@@ -80,7 +80,7 @@ optional_layers = ["web"]
 ```
 
 Notes on advanced `layers` options:
-- `closed = true`: Prevents skipping layers or circular/horizontal imports within constrained layer dictionaries unless exempted.
+- `closed = true`: Prevents skipping layers, so a module may only import from its own layer or the one immediately below, unless exempted.
 - `exhaustive = true`: Flags subpackages inside `containers` that are missing from the declared `layers` list.
 - `optional_layers`: Layers allowed to be absent in one or more containers.
 - `exhaustive_ignores`: Exact module names, container-relative names, package prefixes, or glob patterns (`*`) exempted from exhaustive layer checks.
@@ -112,7 +112,7 @@ modules = [
 Prohibits dependency cycles among peer subpackages under a declared parent package root.
 
 - **Required fields:** `parent_package` (string)
-- **Optional fields:** `recursive` (bool, default `false`), `max_depth` (int), `ignore_imports`, `severity`
+- **Optional fields:** `recursive` (bool, default `true`), `max_depth` (int), `ignore_imports`, `severity`
 
 ```toml
 [[contracts]]
@@ -124,7 +124,7 @@ recursive = true
 
 ### 2.6 `module_policy` (`ModulePolicyContract` & `[[modules]]`)
 
-Evaluates fine-grained, per-module dependency policies (`depends_on`, `cannot_depend_on`, `visibility`, `interface`, `strict`, `domain`, and `deprecated_dependencies`). Can be authored cleanly via top-level `[[modules]]` tables or consolidated inside a `module_policy` contract.
+Evaluates fine-grained, per-module dependency policies (`depends_on`, `cannot_depend_on`, `visibility`, `interface`, `domain`, and `deprecated_dependencies`). Can be authored cleanly via top-level `[[modules]]` tables or consolidated inside a `module_policy` contract.
 
 On a `module_policy` contract, `ignore_imports` exempts matching imports from both source and target checks. For both `module_policy` and `public_interface`, every rule matching the same import counts as used. Rules that match no imports are reported at `unmatched_ignore_severity` (default `warning`).
 
@@ -133,13 +133,12 @@ On a `module_policy` contract, `ignore_imports` exempts matching imports from bo
 path = "ecommerce.models"
 depends_on = []
 cannot_depend_on = ["ecommerce.web", "ecommerce.services"]
-strict = true
 
 [[modules]]
 path = "ecommerce.internal.legacy"
 visibility = ["ecommerce.services.adapter"]
 deprecated_dependencies = [
-  { path = "ecommerce.old_db", reason = "Use ecommerce.storage instead", remove_by = "2026-06-01" }
+  { target = "ecommerce.old_db", reason = "Use ecommerce.storage instead", remove_by = "2026-06-01" }
 ]
 ```
 
@@ -172,7 +171,7 @@ Supported capabilities (`DeclarativeCapability` in `src/buttress/contracts/decla
 | Capability | Use Case | Relevant Fields |
 | --- | --- | --- |
 | `forbidden_dependencies` | Block imports matching source and target glob patterns | `source_pattern`, `forbidden_pattern`, `allow_indirect`, `as_packages`, `exceptions` |
-| `allowed_dependencies` | Allow matched modules to import only approved targets | `module_pattern`, `allowed_targets`, `as_packages`, `exceptions` |
+| `allowed_dependencies` | Allow matched modules to import only approved targets | `source_modules`, `source_pattern`, `allowed_targets`, `as_packages`, `exceptions` |
 | `max_dependency_limit` | Limit coupling fan-out (`efferent`, `afferent`, or `total`); populates `details.targets` | `module_pattern`, `metric`, `max_count` |
 | `naming_convention` | Enforce module naming prefixes, suffixes, or regexes (on `leaf` or `full_path`) | `module_pattern`, `required_prefix`, `required_suffix`, `regex_pattern`, `match_target`, `match_full_path` |
 | `module_ownership` | Restrict cross-boundary calls between ownership teams/zones | `ownership_map`, `disallow_cross_boundary`, `allowed_cross_boundary` |

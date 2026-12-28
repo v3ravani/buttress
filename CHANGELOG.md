@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Contract Documentation Mismatches (#210)**: Corrected `docs/contracts.md` to use `target` in `deprecated_dependencies`, `rationale` instead of `description`, the `recursive` default of `true`, and `source_modules` / `source_pattern` for `allowed_dependencies`; clarified `closed` layer behavior, removed the unsupported `strict` module field, and updated the contract type count in `README.md`.
 - **Dead-Code Report Output (#119)**: `buttress deadcode scan -o` writes the report to the requested file and prints the terminal report only once.
 - `public_interface` and `module_policy` now honor `ignore_imports` and `unmatched_ignore_severity`, including overlapping ignore rules (#115).
 - **`report --external` Changed Internal Dependency Counts (#149)**: `buttress report --external` no longer enables `include_external` on the scan, so standard-library and third-party modules are no longer added to the direct and transitive dependency lists and totals. Third-party imports are still reported under `external_dependencies`, with a regression test in `tests/unit/test_cli_commands.py`.

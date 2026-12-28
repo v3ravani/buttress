@@ -45,7 +45,7 @@
 
 ## Features
 
-- **7 Built-in Contracts + Declarative Rules:** Enforce `layers`, `forbidden`, `protected`, `independence`, `acyclic_siblings`, `module_policy` (`[[modules]]`), `public_interface`, and `custom` governance rules.
+- **9 Built-in Contract Types:** Enforce `layers`, `forbidden`, `protected`, `independence`, `acyclic_siblings`, `module_policy` (`[[modules]]`), `public_interface`, and `custom` / `declarative` (alias) governance rules.
 - **Dependency Graph & Cache:** Incremental SQLite AST parsing with `Ca`, `Ce`, Instability (`I`), cycle detection, shortest-path traces, and external manifest verification (`buttress check-external`).
 - **LibCST Auto-Remediation:** Automatically fix unused forbidden imports, `if TYPE_CHECKING:` guards, public facade rewrites, lazy imports, and stale inline ignores with SHA-256 verification and `--undo` rollback.
 - **Baselines & Test Impact:** Adopt incrementally with fingerprinted `buttress.baseline.json` regression checks and run only diff-impacted tests via `buttress test` or `pytest --buttress-impact`.
@@ -133,7 +133,7 @@ cannot_depend_on = ["ecommerce.web"]
 | `acyclic_siblings` | Prohibit dependency cycles under a parent package | `parent_package`, `recursive` |
 | `module_policy` | Per-module `depends_on`, `cannot_depend_on`, `visibility` | Declared via `[[modules]]` |
 | `public_interface` | Restrict imports to `__all__` / declared exports | `module_path`, `public_interface` |
-| `custom` | Max fan-out, naming conventions, ownership, allowed/restricted imports | `capability` + rule fields |
+| `custom` / `declarative` | Max fan-out, naming conventions, ownership, allowed/restricted imports | `capability` + rule fields |
 
 Suppress a specific line temporarily with `# buttress: ignore[Contract Name]`, and audit rules for conflicts or stale ignores with `buttress contracts audit`. See [docs/contracts.md](https://github.com/v3ravani/buttress/blob/main/docs/contracts.md) for all schemas.
 
@@ -198,7 +198,7 @@ In GitHub Actions, run `buttress check` and export SARIF via `buttress check -f 
 | --- | --- |
 | [Setup & Installation](https://github.com/v3ravani/buttress/blob/main/docs/setup.md) | `uv` / `pip` setup, monorepos, initialization, and Web UI launch |
 | [Requirements](https://github.com/v3ravani/buttress/blob/main/docs/requirements.md) | Python versions, dependencies, OS support, and runtime constraints |
-| [Contracts Specification](https://github.com/v3ravani/buttress/blob/main/docs/contracts.md) | All 7 contract types, `[[modules]]`, custom capabilities, and audits |
+| [Contracts Specification](https://github.com/v3ravani/buttress/blob/main/docs/contracts.md) | All 9 contract types, `[[modules]]`, custom capabilities, and audits |
 | [Auto-Remediation](https://github.com/v3ravani/buttress/blob/main/docs/remediation.md) | LibCST transform pipeline, built-in fixers, safety, and rollback |
 | [CLI Reference](https://github.com/v3ravani/buttress/blob/main/docs/cli.md) | Complete CLI commands, global flags, and exit codes |
 | [SDK & REST API Reference](https://github.com/v3ravani/buttress/blob/main/docs/api-reference.md) | Python `buttress.api` SDK and `/api/v1/*` server endpoints |

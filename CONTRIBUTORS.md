@@ -17,6 +17,7 @@ Please follow these rules when updating this file:
 ## Contributor List
 
 - [v3ravani](https://github.com/v3ravani) (Repository Owner)
+- [AadiEnd](https://github.com/AadiEnd)
 - [adiincode](https://github.com/adiincode)
 - [Ankitkeshri03](https://github.com/Ankitkeshri03)
 - [BlaZe08-Dev](https://github.com/BlaZe08-Dev)
