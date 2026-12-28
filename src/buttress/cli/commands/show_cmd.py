@@ -11,8 +11,8 @@ from rich.console import Console
 
 from buttress.api.project import Project
 from buttress.application.context import ApplicationContext
-from buttress.domain.exceptions import ButtressError
 from buttress.cli.errors import get_exit_code_and_title
+from buttress.domain.exceptions import ButtressError
 from buttress.server.server import start_server
 
 console = Console()
