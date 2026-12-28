@@ -124,7 +124,7 @@ recursive = true
 
 ### 2.6 `module_policy` (`ModulePolicyContract` & `[[modules]]`)
 
-Evaluates fine-grained, per-module dependency policies (`depends_on`, `cannot_depend_on`, `visibility`, `interface`, `domain`, and `deprecated_dependencies`). Can be authored cleanly via top-level `[[modules]]` tables or consolidated inside a `module_policy` contract.
+Evaluates fine-grained, per-module dependency policies (`depends_on`, `cannot_depend_on`, `visibility`, `public_interface`, `exclusive_interface`, `domain`, and `deprecated_dependencies`). Can be authored cleanly via top-level `[[modules]]` tables or consolidated inside a `module_policy` contract.
 
 On a `module_policy` contract, `ignore_imports` exempts matching imports from both source and target checks. For both `module_policy` and `public_interface`, every rule matching the same import counts as used. Rules that match no imports are reported at `unmatched_ignore_severity` (default `warning`).
 
