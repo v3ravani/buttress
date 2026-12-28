@@ -13,6 +13,7 @@ from buttress.contracts.base import (
     create_unmatched_ignore_findings,
     expand_module_patterns,
     filter_ignored_edges,
+    matches_any_ignore_rule,
 )
 from buttress.domain.contract import BaseContract, ContractResult
 from buttress.domain.finding import Finding, Severity, compute_finding_fingerprint
@@ -71,7 +72,7 @@ class ForbiddenContract(BaseContract):
                     if src == tgt:
                         continue
                     if graph.has_edge(src, tgt):
-                        if any(rule.matches_edge(src, tgt) for rule in self.ignore_rules):
+                        if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                             continue
                         edge = graph.get_edge(src, tgt)
                         loc = edge.sites[0].location if edge and edge.sites else None

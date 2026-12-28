@@ -17,6 +17,7 @@ from buttress.contracts.base import (
     create_unmatched_ignore_findings,
     expand_module_patterns,
     filter_ignored_edges,
+    matches_any_ignore_rule,
 )
 from buttress.domain.contract import BaseContract, ContractResult
 from buttress.domain.finding import Finding, Severity, compute_finding_fingerprint
@@ -295,7 +296,7 @@ class DeclarativeContract(BaseContract):
                     if src == tgt:
                         continue
                     if graph.has_edge(src, tgt):
-                        if any(rule.matches_edge(src, tgt) for rule in self.ignore_rules):
+                        if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                             continue
                         if self._is_exception(src, tgt):
                             continue
@@ -391,7 +392,7 @@ class DeclarativeContract(BaseContract):
                 )
                 if is_allowed:
                     continue
-                if any(rule.matches_edge(src, tgt) for rule in self.ignore_rules):
+                if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                     continue
 
                 edge = graph.get_edge(src, tgt)
@@ -565,7 +566,7 @@ class DeclarativeContract(BaseContract):
                 tgt_owner = get_owner(tgt)
                 if not tgt_owner or src_owner == tgt_owner:
                     continue
-                if any(rule.matches_edge(src, tgt) for rule in self.ignore_rules):
+                if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                     continue
 
                 is_allowed = False
@@ -645,7 +646,7 @@ class DeclarativeContract(BaseContract):
                     for pat in self.restricted_targets
                 )
                 if is_restricted:
-                    if any(rule.matches_edge(src, tgt) for rule in self.ignore_rules):
+                    if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                         continue
                     edge = graph.get_edge(src, tgt)
                     loc = edge.sites[0].location if edge and edge.sites else None

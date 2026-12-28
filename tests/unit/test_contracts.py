@@ -60,6 +60,29 @@ class TestForbiddenContract:
         res = contract.evaluate(simple_graph)
         assert res.passed
 
+    def test_forbidden_allow_indirect_evaluates_all_overlapping_ignore_rules(self) -> None:
+        loc = SourceLocation(Path("src.py"), 1, 0)
+        graph = DependencyGraph.from_import_statements(
+            [ImportStatement("pkg.api", "pkg.db", loc, ImportKind.DIRECT)]
+        )
+        contract = ForbiddenContract(
+            name="NoDirectApiToDb",
+            source_modules=["pkg.api"],
+            forbidden_modules=["pkg.db"],
+            allow_indirect=True,
+            ignore_imports=[
+                "pkg.api -> pkg.db",
+                "pkg.* -> pkg.db",
+                "pkg.missing -> pkg.db",
+            ],
+        )
+        res = contract.evaluate(graph)
+        assert res.passed
+        assert [f.id for f in res.findings] == ["unmatched_ignore_pkg.missing -> pkg.db"]
+        assert contract.ignore_rules[0].matched
+        assert contract.ignore_rules[1].matched
+        assert not contract.ignore_rules[2].matched
+
 
 class TestProtectedContract:
     def test_protected_package_enforcement(self) -> None:
@@ -201,6 +224,100 @@ class TestLayersContract:
         exhaustive_findings = [f for f in res.findings if "Exhaustive layer breach" in f.message]
         assert len(exhaustive_findings) == 1
         assert "myapp.rogue" in exhaustive_findings[0].message
+
+    def test_layers_1d_and_dimension_evaluate_all_overlapping_ignore_rules(self) -> None:
+        loc = SourceLocation(Path("src.py"), 1, 0)
+        graph = DependencyGraph.from_import_statements(
+            [ImportStatement("pkg.db", "pkg.api", loc, ImportKind.DIRECT)]
+        )
+
+        # 1D layers path
+        contract_1d = LayersContract(
+            name="Layers1DOverlap",
+            layers=["pkg.api", "pkg.db"],
+            ignore_imports=[
+                "pkg.db -> pkg.api",
+                "pkg.* -> pkg.api",
+                "pkg.missing -> pkg.api",
+            ],
+        )
+        res_1d = contract_1d.evaluate(graph)
+        assert res_1d.passed
+        assert [f.id for f in res_1d.findings] == ["unmatched_ignore_pkg.missing -> pkg.api"]
+        assert contract_1d.ignore_rules[0].matched
+        assert contract_1d.ignore_rules[1].matched
+        assert not contract_1d.ignore_rules[2].matched
+
+        # Multi-dimensional layers path
+        contract_dim = LayersContract(
+            name="LayersDimOverlap",
+            dimensions={"technical": ["pkg.api", "pkg.db"]},
+            ignore_imports=[
+                "pkg.db -> pkg.api",
+                "pkg.* -> pkg.api",
+                "pkg.missing -> pkg.api",
+            ],
+        )
+        res_dim = contract_dim.evaluate(graph)
+        assert res_dim.passed
+        assert [f.id for f in res_dim.findings] == ["unmatched_ignore_pkg.missing -> pkg.api"]
+        assert contract_dim.ignore_rules[0].matched
+        assert contract_dim.ignore_rules[1].matched
+        assert not contract_dim.ignore_rules[2].matched
+
+
+class TestDeclarativeContractIgnoreRules:
+    def test_declarative_evaluates_all_overlapping_ignore_rules(self) -> None:
+        from buttress.contracts.declarative import DeclarativeContract
+
+        loc = SourceLocation(Path("src.py"), 1, 0)
+        graph = DependencyGraph.from_import_statements(
+            [ImportStatement("pkg.api", "pkg.db", loc, ImportKind.DIRECT)]
+        )
+        ignores = [
+            "pkg.api -> pkg.db",
+            "pkg.* -> pkg.db",
+            "pkg.missing -> pkg.db",
+        ]
+
+        contracts = [
+            DeclarativeContract(
+                name="DeclForbiddenDirect",
+                capability="forbidden_dependencies",
+                source_modules=["pkg.api"],
+                forbidden_modules=["pkg.db"],
+                allow_indirect=True,
+                ignore_imports=ignores,
+            ),
+            DeclarativeContract(
+                name="DeclAllowed",
+                capability="allowed_dependencies",
+                source_modules=["pkg.api"],
+                allowed_targets=["pkg.domain"],
+                ignore_imports=ignores,
+            ),
+            DeclarativeContract(
+                name="DeclOwnership",
+                capability="module_ownership",
+                ownership_map={"pkg.api": "team_api", "pkg.db": "team_db"},
+                ignore_imports=ignores,
+            ),
+            DeclarativeContract(
+                name="DeclRestricted",
+                capability="restricted_imports",
+                restricted_targets=["pkg.db"],
+                allowed_importers=["pkg.repo"],
+                ignore_imports=ignores,
+            ),
+        ]
+
+        for contract in contracts:
+            res = contract.evaluate(graph)
+            assert res.passed, f"{contract.name} unexpectedly failed: {res.findings}"
+            assert [f.id for f in res.findings] == ["unmatched_ignore_pkg.missing -> pkg.db"]
+            assert contract.ignore_rules[0].matched
+            assert contract.ignore_rules[1].matched
+            assert not contract.ignore_rules[2].matched
 
 
 class TestIndependenceContract:

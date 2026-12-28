@@ -15,6 +15,7 @@ from buttress.contracts.base import (
     IgnoreRule,
     create_unmatched_ignore_findings,
     expand_module_patterns,
+    matches_any_ignore_rule,
 )
 from buttress.domain.contract import BaseContract, ContractResult
 from buttress.domain.finding import Finding, Severity, compute_finding_fingerprint
@@ -334,7 +335,7 @@ class LayersContract(BaseContract):
                     continue
 
                 # Check ignore rules
-                if any(rule.matches_edge(src_node, tgt_node) for rule in self.ignore_rules):
+                if matches_any_ignore_rule(src_node, tgt_node, self.ignore_rules):
                     continue
 
                 src_layer_def = dim.layer_defs[src_idx]
@@ -460,7 +461,7 @@ class LayersContract(BaseContract):
                         continue
 
                     # Check if ignored
-                    if any(rule.matches_edge(src_node, tgt_node) for rule in self.ignore_rules):
+                    if matches_any_ignore_rule(src_node, tgt_node, self.ignore_rules):
                         continue
 
                     src_layer_def = self.layer_defs[src_idx]

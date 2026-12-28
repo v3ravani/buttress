@@ -20,6 +20,7 @@ __all__ = [
     "create_unmatched_ignore_findings",
     "expand_module_patterns",
     "filter_ignored_edges",
+    "matches_any_ignore_rule",
 ]
 
 
@@ -96,6 +97,19 @@ def expand_module_patterns(
     return matched
 
 
+def matches_any_ignore_rule(
+    source: str,
+    target: str,
+    ignore_rules: Sequence[IgnoreRule],
+) -> bool:
+    """Return True if any ignore rule matches (source, target), evaluating every rule."""
+    matched = False
+    for rule in ignore_rules:
+        if rule.matches_edge(source, target):
+            matched = True
+    return matched
+
+
 def filter_ignored_edges(
     graph: DependencyGraph,
     ignore_rules: Sequence[IgnoreRule],
@@ -108,11 +122,7 @@ def filter_ignored_edges(
     for src in sorted(graph.nodes):
         targets_kept: dict[str, DependencyEdge] = {}
         for tgt in sorted(graph.direct_dependencies(src)):
-            matched = False
-            for rule in ignore_rules:
-                if rule.matches_edge(src, tgt):
-                    matched = True
-            if matched:
+            if matches_any_ignore_rule(src, tgt, ignore_rules):
                 continue
             edge = graph.get_edge(src, tgt)
             if edge is not None:
