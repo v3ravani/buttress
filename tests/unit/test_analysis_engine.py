@@ -157,6 +157,8 @@ from myapp.api import routes  # buttress: ignore[LayersContract]
             ("# buttress: ignore -- see ticket [123]", None),
             ("# [note] # buttress: ignore", None),
             ("# buttress: ignore[LayersContract]", "LayersContract"),
+            ("# buttress: ignore[   ]", None),
+            ("# buttress: ignore[]", None),
         ],
     )
     def test_inline_suppression_extracts_only_directive_rule_name(
@@ -180,6 +182,32 @@ from myapp.api import routes  # buttress: ignore[LayersContract]
         assert len(suppressions) == 1
         assert suppressions[0].rule_name == expected_rule_name
         assert suppressions[0].reason == comment
+
+    @pytest.mark.parametrize("use_libcst", [False, True])
+    @pytest.mark.parametrize(
+        "comment",
+        [
+            "# buttress: ignored",
+            "# buttress: ignore_this",
+            "# buttress: ignore[unclosed",
+        ],
+    )
+    def test_inline_suppression_ignores_non_matching_or_malformed_directives(
+        self,
+        tmp_path: Path,
+        use_libcst: bool,
+        comment: str,
+    ) -> None:
+        code = f"import os  {comment}\n"
+        file_path = tmp_path / "non_directive.py"
+
+        extractor = (
+            extract_inline_suppressions_libcst
+            if use_libcst
+            else extract_inline_suppressions
+        )
+
+        assert extractor(code, file_path, "myapp.non_directive") == []
 
     @pytest.mark.parametrize("use_libcst", [False, True])
     @pytest.mark.parametrize("encoding", ["latin-1", "ascii"])

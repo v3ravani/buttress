@@ -228,7 +228,7 @@ class ImportExtractorVisitor(ast.NodeVisitor):
         return ""
 
 
-_INLINE_SUPPRESSION_PATTERN = re.compile(r"#\s*buttress:\s*ignore(?:\[([^\]]+)\])?")
+_INLINE_SUPPRESSION_PATTERN = re.compile(r"#\s*buttress:\s*ignore\b(?:\[([^\]]*)\])?(?!\[)")
 
 
 def extract_inline_suppressions(
@@ -245,9 +245,8 @@ def extract_inline_suppressions(
                 comment = tok.string.strip()
                 match = _INLINE_SUPPRESSION_PATTERN.search(comment)
                 if match is not None:
-                    rule_name = match.group(1)
-                    if rule_name is not None:
-                        rule_name = rule_name.strip()
+                    raw_rule = match.group(1)
+                    rule_name = raw_rule.strip() or None if raw_rule is not None else None
 
                     line_num, col_num = tok.start
                     loc = SourceLocation(file_path, line_num, col_num)
@@ -283,9 +282,8 @@ def extract_inline_suppressions_libcst(
             comment = node.value.strip()
             match = _INLINE_SUPPRESSION_PATTERN.search(comment)
             if match is not None:
-                rule_name = match.group(1)
-                if rule_name is not None:
-                    rule_name = rule_name.strip()
+                raw_rule = match.group(1)
+                rule_name = raw_rule.strip() or None if raw_rule is not None else None
 
                 pos = self.get_metadata(PositionProvider, node)
                 loc = SourceLocation(
