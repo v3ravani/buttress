@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from typing import Optional
@@ -124,7 +125,7 @@ def deadcode_scan(
             click.echo(json_str)
         return
 
-    record_console = Console(record=True, color_system=None, width=100) if output_file else None
+    record_console = Console(record=True, color_system=None, width=100, file=io.StringIO()) if output_file else None
     out_con = record_console or console
     out_con.print(f"\n[bold cyan]Buttress Dead-Code Candidate Scan: {ctx.project_root.name}[/bold cyan]\n")
     if not deadcode_candidates and not unreferenced_symbols:
@@ -155,12 +156,12 @@ def deadcode_scan(
 
     if output_file and record_console is not None:
         output_file.parent.mkdir(parents=True, exist_ok=True)
-        rendered = (
+        rendered_text = record_console.export_text()
+        file_payload = (
             json.dumps(report_data, indent=2)
             if output_file.suffix.lower() == ".json"
-            else record_console.export_text()
+            else rendered_text
         )
-        output_file.write_text(rendered, encoding="utf-8")
-        if output_file.suffix.lower() != ".json":
-            console.print(rendered)
+        output_file.write_text(file_payload, encoding="utf-8")
+        console.print(rendered_text)
         console.print(f"Report saved to [green]{output_file}[/green]")

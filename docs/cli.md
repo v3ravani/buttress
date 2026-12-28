@@ -115,7 +115,7 @@ buttress explain myapp.domain myapp.web --json
 - `buttress diff --base HEAD~1`: Summarize import edge changes and net compliance deltas.
 
 ### `buttress deadcode scan` & `buttress report`
-- `buttress deadcode scan [-f terminal|json] [-o path]`: Identify orphaned/unimported Python source modules and unused interface symbols.
+- `buttress deadcode scan [-f terminal|json] [-o path]`: Identify orphaned/unimported Python source modules and unused interface symbols. With terminal format, `-o` saves the report and prints it once; a `.json` output path saves JSON instead. With `-f json -o path`, only a save confirmation is printed.
 - `buttress report <MODULE_NAME> [--dependencies] [--usages] [--external] [-f terminal|json] [-o path]`: Summarize direct/transitive dependencies, dependents, and external usage for a module.
 
 ## 6. Auto-Remediation, Boundary Sync, Baselines & Tests

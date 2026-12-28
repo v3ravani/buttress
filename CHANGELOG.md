@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Dead-Code Report Output (#119)**: `buttress deadcode scan -o` writes the report to the requested file and prints the terminal report only once.
 - `public_interface` and `module_policy` now honor `ignore_imports` and `unmatched_ignore_severity`, including overlapping ignore rules (#115).
 - **`report --external` Changed Internal Dependency Counts (#149)**: `buttress report --external` no longer enables `include_external` on the scan, so standard-library and third-party modules are no longer added to the direct and transitive dependency lists and totals. Third-party imports are still reported under `external_dependencies`, with a regression test in `tests/unit/test_cli_commands.py`.
 - **No-Op Module Delete Preserves TOML Files (#121)**: Updated `mod_cmd` (`src/buttress/cli/commands/mod_cmd.py`) to avoid creating missing `[tool]`/`[tool.buttress]` tables, only assign `modules` when a boundary is actually removed, and pass `skip_if_unchanged=True` to `update_toml_transaction()` so `buttress mod delete <missing>` leaves `buttress.toml` and `pyproject.toml` byte-for-byte unchanged while still raising `ConfigurationError` on malformed `[tool]` or `[tool.buttress]` tables (aligned with #140), with regression tests in `tests/unit/test_cli_commands.py`.

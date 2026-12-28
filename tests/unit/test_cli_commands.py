@@ -210,6 +210,73 @@ class TestCliCommands:
         assert result.exit_code == 0
         assert "Buttress Dead-Code Candidate Scan" in result.output
 
+    @pytest.mark.parametrize("suffix", [".txt", ".json"])
+    @pytest.mark.parametrize("has_candidates", [True, False])
+    def test_cli_deadcode_scan_output_once(
+        self,
+        cli_runner: CliRunner,
+        project_with_config: Path,
+        suffix: str,
+        has_candidates: bool,
+    ) -> None:
+        if not has_candidates:
+            (project_with_config / "src" / "pkg" / "utils.py").write_text(
+                "import pkg.app\ndef helper(): pass\n", encoding="utf-8"
+            )
+
+        report_path = project_with_config / "reports" / f"deadcode{suffix}"
+        result = cli_runner.invoke(
+            cli, ["-r", str(project_with_config), "deadcode", "scan", "-o", str(report_path)]
+        )
+
+        assert result.exit_code == 0
+        assert result.output.count("Buttress Dead-Code Candidate Scan") == 1
+        assert result.output.count("Report saved to") == 1
+        detail = (
+            "Potentially Unreferenced Modules" if has_candidates
+            else "Zero unreferenced candidate modules"
+        )
+        assert result.output.count(detail) == 1
+        saved = report_path.read_text(encoding="utf-8")
+        if suffix == ".json":
+            report = json.loads(saved)
+            assert report["unreferenced_modules"] == (["pkg.app"] if has_candidates else [])
+            assert report["deadcode_candidates_count"] == int(has_candidates)
+        else:
+            assert saved.count("Buttress Dead-Code Candidate Scan") == 1
+            assert saved.count(detail) == 1
+            assert "Report saved to" not in saved
+        if has_candidates:
+            assert "pkg.app" in result.output
+
+    def test_cli_deadcode_scan_explicit_json_output(
+        self, cli_runner: CliRunner, project_with_config: Path
+    ) -> None:
+        report_path = project_with_config / "deadcode.json"
+        args = ["-r", str(project_with_config), "deadcode", "scan", "-f", "json"]
+        result = cli_runner.invoke(cli, [*args, "-o", str(report_path)])
+        assert result.exit_code == 0
+        assert "Buttress Dead-Code Candidate Scan" not in result.output
+        assert result.output.count("Report saved to") == 1
+
+        stdout_result = cli_runner.invoke(cli, args)
+        assert stdout_result.exit_code == 0
+        assert json.loads(report_path.read_text(encoding="utf-8")) == json.loads(
+            stdout_result.output
+        )
+
+    def test_cli_deadcode_scan_reports_output_failure(
+        self, cli_runner: CliRunner, project_with_config: Path
+    ) -> None:
+        # A regular file cannot be the parent of the requested report.
+        report_path = project_with_config / "buttress.toml" / "deadcode.txt"
+        result = cli_runner.invoke(
+            cli, ["-r", str(project_with_config), "deadcode", "scan", "-o", str(report_path)]
+        )
+        assert result.exit_code != 0
+        assert "Report saved to" not in result.output
+        assert not report_path.exists()
+
     def test_cli_config_commands(self, cli_runner: CliRunner, project_with_config: Path) -> None:
         # validate
         res_val = cli_runner.invoke(cli, ["-r", str(project_with_config), "config", "validate"])

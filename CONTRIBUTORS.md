@@ -21,6 +21,7 @@ Please follow these rules when updating this file:
 - [Ankitkeshri03](https://github.com/Ankitkeshri03)
 - [BlaZe08-Dev](https://github.com/BlaZe08-Dev)
 - [ff66ccff](https://github.com/ff66ccff)
+- [gauravkangale](https://github.com/gauravkangale)
 - [jay23606](https://github.com/jay23606)
 - [kunaltaydetayde7552-ship-it](https://github.com/kunaltaydetayde7552-ship-it)
 - [Meenu55](https://github.com/Meenu55)
