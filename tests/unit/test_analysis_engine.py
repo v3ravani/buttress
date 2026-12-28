@@ -5,7 +5,11 @@ from pathlib import Path
 import pytest
 
 from buttress.analysis.external import ExternalDependencyResolver
-from buttress.analysis.extractor import extract_inline_suppressions, extract_source_imports
+from buttress.analysis.extractor import (
+    extract_inline_suppressions,
+    extract_inline_suppressions_libcst,
+    extract_source_imports,
+)
 from buttress.analysis.interfaces import extract_public_interface
 from buttress.analysis.resolver import ImportResolver
 from buttress.analysis.scanner import ProjectScanner
@@ -144,6 +148,65 @@ from myapp.api import routes  # buttress: ignore[LayersContract]
         assert supps[0].rule_name is None
         assert supps[1].location.line == 3
         assert supps[1].rule_name == "LayersContract"
+
+
+    @pytest.mark.parametrize("use_libcst", [False, True])
+    @pytest.mark.parametrize(
+        ("comment", "expected_rule_name"),
+        [
+            ("# buttress: ignore -- see ticket [123]", None),
+            ("# [note] # buttress: ignore", None),
+            ("# buttress: ignore[LayersContract]", "LayersContract"),
+        ],
+    )
+    def test_inline_suppression_extracts_only_directive_rule_name(
+        self,
+        tmp_path: Path,
+        use_libcst: bool,
+        comment: str,
+        expected_rule_name: str | None,
+    ) -> None:
+        code = f"x = 1  {comment}\n"
+        file_path = tmp_path / "suppression_rule.py"
+
+        extractor = (
+            extract_inline_suppressions_libcst
+            if use_libcst
+            else extract_inline_suppressions
+        )
+
+        suppressions = extractor(code, file_path, "myapp.suppression_rule")
+
+        assert len(suppressions) == 1
+        assert suppressions[0].rule_name == expected_rule_name
+        assert suppressions[0].reason == comment
+
+    @pytest.mark.parametrize("use_libcst", [False, True])
+    @pytest.mark.parametrize("encoding", ["latin-1", "ascii"])
+    def test_inline_suppression_preserves_unicode_with_pep263_cookie(
+        self,
+        tmp_path: Path,
+        use_libcst: bool,
+        encoding: str,
+    ) -> None:
+        code = (
+            f"# -*- coding: {encoding} -*-\n"
+            'x = "café"  # buttress: ignore -- café\n'
+        )
+        file_path = tmp_path / "unicode_suppression.py"
+
+        extractor = (
+            extract_inline_suppressions_libcst
+            if use_libcst
+            else extract_inline_suppressions
+        )
+
+        suppressions = extractor(code, file_path, "myapp.unicode_suppression")
+
+        assert len(suppressions) == 1
+        assert suppressions[0].location.line == 2
+        assert suppressions[0].location.column == 12
+        assert suppressions[0].reason == "# buttress: ignore -- café"
 
     @pytest.mark.parametrize("use_libcst", [False, True])
     def test_intermediate_multiline_suppression_is_limited_to_enclosing_import(
