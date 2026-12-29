@@ -35,7 +35,13 @@ class FunctionUsageFinder(ast.NodeVisitor):
             self.visit(default)
         if node.returns:
             self.visit(node.returns)
-        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+        args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
+        if node.args.vararg is not None:
+            args.append(node.args.vararg)
+        if node.args.kwarg is not None:
+            args.append(node.args.kwarg)
+
+        for arg in args:
             if arg.annotation:
                 self.visit(arg.annotation)
 
@@ -52,7 +58,13 @@ class FunctionUsageFinder(ast.NodeVisitor):
             self.visit(default)
         if node.returns:
             self.visit(node.returns)
-        for arg in node.args.posonlyargs + node.args.args + node.args.kwonlyargs:
+        args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
+        if node.args.vararg is not None:
+            args.append(node.args.vararg)
+        if node.args.kwarg is not None:
+            args.append(node.args.kwarg)
+
+        for arg in args:
             if arg.annotation:
                 self.visit(arg.annotation)
 
@@ -265,7 +277,24 @@ class LazyImportWrapperRule(BaseRemediationRule):
             and isinstance(first_stmt.value.value, str)
         )
         if first_stmt and is_docstring:
-            doc_end = getattr(first_stmt, "end_lineno", first_stmt.lineno)
+            doc_end = first_stmt.end_lineno or first_stmt.lineno
+
+            if (
+                len(target_func_node.body) > 1
+                and target_func_node.body[1].lineno == doc_end
+            ):
+                return RemediationProposal(
+                    proposal_id=f"prop_{finding.id}",
+                    finding_id=finding.id,
+                    rule_id=self.rule_id,
+                    rule_name=self.name,
+                    fixability=FixabilityStatus.MANUAL,
+                    explanation=(
+                        f"Function '{target_func_name}' has a docstring "
+                        "sharing a line with another statement. "
+                        "Separate them before wrapping imports lazily."
+                    ),
+                )
             edits.append(
                 FileEdit(
                     file_path=rel_path,

@@ -1371,3 +1371,66 @@ def test_remove_unused_forbidden_import_allows_plain_annassign_reassignment(
     ast.parse(updated)
     assert "import forbidden_mod" not in updated
     assert "forbidden_mod: int = 1" in updated
+def test_lazy_import_wrapper_rejects_docstring_with_return(
+    tmp_path: Path, mock_context
+):
+    file_p = tmp_path / "mod.py"
+    file_p.write_text(
+        "import sibling_mod\n\n"
+        "def compute_result():\n"
+        '    "Compute result."; return sibling_mod.make()\n',
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_docstring_return",
+        rule_name="acyclic_siblings",
+        contract_type="acyclic_siblings",
+        severity=Severity.ERROR,
+        message="Circular dependency on sibling_mod",
+        location=SourceLocation(
+            file_path=Path("mod.py"), line=1, column=0
+        ),
+        import_chain=("mod", "sibling_mod"),
+    )
+
+    rule = LazyImportWrapperRule()
+    proposal = rule.evaluate(finding, mock_context)
+
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert not proposal.edits
+
+
+def test_lazy_import_wrapper_rejects_variadic_annotations(
+    tmp_path: Path, mock_context
+):
+    file_p = tmp_path / "mod.py"
+
+    for prefix in ("def", "async def"):
+        for parameter in ("*args", "**kwargs"):
+            file_p.write_text(
+                "import sibling_mod\n\n"
+                f"{prefix} compute_result("
+                f"{parameter}: sibling_mod.MyType):\n"
+                "    return sibling_mod.make()\n",
+                encoding="utf-8",
+            )
+
+            finding = Finding(
+                id="f_variadic_annotation",
+                rule_name="acyclic_siblings",
+                contract_type="acyclic_siblings",
+                severity=Severity.ERROR,
+                message="Circular dependency on sibling_mod",
+                location=SourceLocation(
+                    file_path=Path("mod.py"), line=1, column=0
+                ),
+                import_chain=("mod", "sibling_mod"),
+            )
+
+            rule = LazyImportWrapperRule()
+
+            assert not rule.can_remediate(finding, mock_context)
+            proposal = rule.evaluate(finding, mock_context)
+            assert proposal.fixability == FixabilityStatus.MANUAL
+            assert not proposal.edits

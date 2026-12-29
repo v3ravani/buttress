@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Prevent unsafe lazy import remediation when a function docstring
+  shares a line with another statement.
+- Account for variadic parameter annotations in synchronous and
+  asynchronous functions during lazy import analysis.
 
 ### Fixed
 - **Semantic Import Transformer Semicolon Handling (#185)**: Updated `SemanticImportTransformer.transform()` to replace only the target import's exact AST span, preserving leading and trailing semicolon-separated statements without duplication or deletion, keeping inline suites valid, and blocking comment insertion on shared lines. Added regression tests in `tests/unit/test_semantic_remediation_transformer.py`.
