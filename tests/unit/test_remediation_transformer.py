@@ -488,6 +488,7 @@ def test_transformer_wrap_in_type_checking_injects_future_when_split_touches_lin
         ("import os; from . import db\n", "myapp.services.db", "db"),
         ("from . import cache\n", "myapp.services.db", None),
         ("from . import cache as db\n", "myapp.services.db", None),
+        ("import os; from . import cache as db\n", "myapp.services.db", None),
     ],
 )
 def test_resolve_import_target_package_relative_import(

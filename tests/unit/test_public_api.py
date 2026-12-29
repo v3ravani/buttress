@@ -18,6 +18,7 @@ from buttress.api import (
     scan_project,
     synchronize_dependencies,
 )
+from buttress.configuration.models import ButtressConfig
 from buttress.contracts.forbidden import ForbiddenContract
 from buttress.domain.exceptions import ConfigurationError, ConflictingConfigurationError
 
@@ -1339,4 +1340,93 @@ forbidden_modules = ["b"]
         assert rb_rec.rolled_back is True
         assert "import pkg.bad" in (tmp_path / "src" / "pkg" / "caller.py").read_text(encoding="utf-8")
 
+    def test_add_contract_creates_missing_pyproject_tables(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "pyproject.toml"
+        cfg.write_text(
+            '[project]\nname = "demo"\nversion = "1.0"\n\n'
+            '[tool.other]\nsetting = true\n',
+            encoding="utf-8",
+        )
 
+        project = Project(
+            root=tmp_path,
+            config=ButtressConfig(),
+            config_path=cfg,
+        )
+        project.add_or_update_contract({
+            "name": "TestRule",
+            "type": "forbidden",
+            "source_modules": ["app.a"],
+            "forbidden_modules": ["app.b"],
+        })
+
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+        data = tomllib.loads(cfg.read_text(encoding="utf-8"))
+        assert data["project"]["name"] == "demo"
+        assert data["tool"]["other"]["setting"] is True
+        assert data["tool"]["buttress"]["contracts"][0]["name"] == "TestRule"
+
+    def test_save_contracts_creates_missing_pyproject_tables(self, tmp_path: Path) -> None:
+        cfg = tmp_path / "pyproject.toml"
+        cfg.write_text('[project]\nname = "demo"\n', encoding="utf-8")
+
+        project = Project(
+            root=tmp_path,
+            config=ButtressConfig(),
+            config_path=cfg,
+        )
+        project.save_contracts([{
+            "name": "SavedRule",
+            "type": "forbidden",
+            "source_modules": ["app.a"],
+            "forbidden_modules": ["app.b"],
+        }])
+
+        try:
+            import tomllib
+        except ModuleNotFoundError:
+            import tomli as tomllib
+        data = tomllib.loads(cfg.read_text(encoding="utf-8"))
+        assert data["project"]["name"] == "demo"
+        assert data["tool"]["buttress"]["contracts"][0]["name"] == "SavedRule"
+
+
+
+    @pytest.mark.parametrize(
+        "method_name, toml_content",
+        [
+            ("add_or_update_contract", 'tool = "invalid"\n'),
+            ("save_contracts", 'tool = "invalid"\n'),
+            ("add_or_update_contract", '[tool]\nbuttress = "invalid"\n'),
+            ("save_contracts", '[tool]\nbuttress = "invalid"\n'),
+        ],
+    )
+    def test_contract_save_rejects_malformed_pyproject_without_corruption(
+        self, tmp_path: Path, method_name: str, toml_content: str
+    ) -> None:
+        cfg = tmp_path / "pyproject.toml"
+        cfg.write_text(toml_content, encoding="utf-8")
+
+        project = Project(
+            root=tmp_path,
+            config=ButtressConfig(),
+            config_path=cfg,
+        )
+
+        contract = {
+            "name": "TestRule",
+            "type": "forbidden",
+            "source_modules": ["app.a"],
+            "forbidden_modules": ["app.b"],
+        }
+
+        with pytest.raises(ConfigurationError):
+            if method_name == "add_or_update_contract":
+                project.add_or_update_contract(contract)
+            else:
+                project.save_contracts([contract])
+
+        assert cfg.read_text(encoding="utf-8") == toml_content

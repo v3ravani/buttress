@@ -36,5 +36,6 @@ Please follow these rules when updating this file:
 - [priyanshi-100506](https://github.com/priyanshi-100506)
 - [ShashankS1011](https://github.com/ShashankS1011)
 - [simplyhasrat](https://github.com/simplyhasrat)
+- [sumeetguptas30-cyber](https://github.com/sumeetguptas30-cyber)
 - [surya57596](https://github.com/surya57596)
 - [wanwujiehuyi-web](https://github.com/wanwujiehuyi-web)

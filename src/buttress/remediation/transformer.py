@@ -788,7 +788,7 @@ class SourceCodeTransformer:
                     or (
                         node.module is None
                         and leaf is not None
-                        and (alias.asname == leaf or alias.name == leaf)
+                        and alias.name == leaf
                     )
                 ):
                     t2.append(bound)

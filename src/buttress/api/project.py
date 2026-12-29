@@ -355,8 +355,25 @@ class Project:
                 cfg_file.write_text("", encoding="utf-8")
 
             def _modify(raw: dict[str, Any]) -> None:
-                is_pyproject = "tool" in raw and isinstance(raw.get("tool"), dict) and "buttress" in raw["tool"]
-                if self._profile and (cfg_file.name != "pyproject.toml" or is_pyproject):
+                is_pyproject = cfg_file.name == "pyproject.toml"
+
+                target_dict = raw
+
+                if is_pyproject:
+                    tool_section = raw.setdefault("tool", {})
+                    if not isinstance(tool_section, dict):
+                        raise ConfigurationError(
+                            f"[tool] in '{cfg_file}' must be a TOML table.",
+                            resource=str(cfg_file),
+                        )
+
+                    target_dict = tool_section.setdefault("buttress", {})
+                    if not isinstance(target_dict, dict):
+                        raise ConfigurationError(
+                            f"[tool.buttress] in '{cfg_file}' must be a TOML table.",
+                            resource=str(cfg_file),
+                        )
+                if self._profile:
                     from buttress.configuration.loader import _load_merged_toml_dict
 
                     merged_data = _load_merged_toml_dict(
@@ -380,7 +397,6 @@ class Project:
                                 resource=str(cfg_file),
                             )
 
-                target_dict = raw["tool"]["buttress"] if is_pyproject else raw
                 contracts_raw = target_dict.setdefault("contracts", [])
                 contracts_list = self._normalize_contracts_raw(contracts_raw)
 
@@ -444,8 +460,22 @@ class Project:
                     cfg_file.write_text("", encoding="utf-8")
 
             def _modify(raw: dict[str, Any]) -> None:
-                if "tool" in raw and isinstance(raw.get("tool"), dict) and "buttress" in raw["tool"]:
-                    raw["tool"]["buttress"]["contracts"] = list(contracts)
+                if cfg_file.name == "pyproject.toml":
+                    tool_section = raw.setdefault("tool", {})
+                    if not isinstance(tool_section, dict):
+                        raise ConfigurationError(
+                            f"[tool] in '{cfg_file}' must be a TOML table.",
+                            resource=str(cfg_file),
+                        )
+
+                    buttress_section = tool_section.setdefault("buttress", {})
+                    if not isinstance(buttress_section, dict):
+                        raise ConfigurationError(
+                            f"[tool.buttress] in '{cfg_file}' must be a TOML table.",
+                            resource=str(cfg_file),
+                        )
+
+                    buttress_section["contracts"] = list(contracts)
                 else:
                     raw["contracts"] = list(contracts)
 
@@ -959,6 +989,5 @@ class Project:
                 "changed_keys": sorted(list(changed_keys)),
                 "settings": self.get_settings_payload(),
             }
-
 
 
