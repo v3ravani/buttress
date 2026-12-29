@@ -1,5 +1,6 @@
 """Unit tests for AST-aware surgical source transformations."""
 
+import ast
 from pathlib import Path
 
 import pytest
@@ -475,3 +476,34 @@ def test_transformer_wrap_in_type_checking_injects_future_when_split_touches_lin
     )
     assert modified.startswith("from __future__ import annotations\n\nfrom mod import B")
     assert "if TYPE_CHECKING:\n    from mod import A" in modified
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "expected"),
+    [
+        ("from . import db\n", "myapp.services.db", "db"),
+        ("from .. import db\n", "myapp.db", "db"),
+        ("from . import db as database\n", "myapp.services.db", "database"),
+        ("from . import cache, db\n", "myapp.services.db", "db"),
+        ("import os; from . import db\n", "myapp.services.db", "db"),
+        ("from . import cache\n", "myapp.services.db", None),
+        ("from . import cache as db\n", "myapp.services.db", None),
+    ],
+)
+def test_resolve_import_target_package_relative_import(
+    source: str, target: str, expected: str | None
+) -> None:
+    node, symbol = SourceCodeTransformer.resolve_import_target(
+        ast.parse(source), 1, target_module=target
+    )
+    assert symbol == expected
+    assert (node is None) == (expected is None)
+
+
+def test_remove_package_relative_import_keeps_other_names() -> None:
+    source = "from . import cache, db\n"
+    result, edits = SourceCodeTransformer.remove_import(
+        Path("service.py"), source, 1, target_module="myapp.services.db"
+    )
+    assert result == "from . import cache\n"
+    assert edits

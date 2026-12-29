@@ -205,8 +205,12 @@ class SemanticImportTransformer:
                     for b_node in target_tree.body:
                         if isinstance(b_node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                             defined_symbols.add(b_node.name)
-                        elif isinstance(b_node, ast.Assign):
-                            for t in b_node.targets:
+                        elif isinstance(b_node, (ast.Assign, ast.AnnAssign)):
+                            # An annotation without a value does not create the name.
+                            if b_node.value is None:
+                                continue
+                            targets = b_node.targets if isinstance(b_node, ast.Assign) else [b_node.target]
+                            for t in targets:
                                 if isinstance(t, ast.Name):
                                     defined_symbols.add(t.id)
                                     if t.id == "__all__" and isinstance(b_node.value, (ast.List, ast.Tuple)):
@@ -783,7 +787,6 @@ class SourceCodeTransformer:
                     )
                     or (
                         node.module is None
-                        and "." not in target_module
                         and leaf is not None
                         and (alias.asname == leaf or alias.name == leaf)
                     )
@@ -815,7 +818,12 @@ class SourceCodeTransformer:
     ) -> bool:
         """Return True if an ImportFrom node's module path is compatible with `target_module`."""
         if node.module is None:
-            return "." not in target_module
+            # `from . import db` names no package, so compare the imported name
+            # with the last part of a qualified target such as `myapp.services.db`.
+            if "." not in target_module:
+                return True
+            leaf = target_module.rsplit(".", 1)[-1]
+            return any(a.name == leaf for a in node.names)
         if node.module == target_module:
             return True
         if any(f"{node.module}.{a.name}" == target_module for a in node.names):

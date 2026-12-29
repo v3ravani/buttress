@@ -860,3 +860,21 @@ class TestSemanticImportUnicodeOffsets:
         expected_end = expected_start + len("crypto")
         assert spans == [(1, expected_start, 1, expected_end)]
         assert source[spans[0][1] : spans[0][3]] == "crypto"
+
+
+@pytest.mark.parametrize(
+    ("symbol", "found"),
+    [("TIMEOUT", True), ("EXPORTED", True), ("DECLARED_ONLY", False)],
+)
+def test_verify_replacement_annotated_assignments(
+    tmp_path: Path, symbol: str, found: bool
+) -> None:
+    (tmp_path / "pub.py").write_text(
+        'TIMEOUT: int = 30\n__all__: list[str] = ["EXPORTED"]\nDECLARED_ONLY: int\n',
+        encoding="utf-8",
+    )
+    valid, error = SemanticImportTransformer.verify_replacement(
+        tmp_path, "pub", symbol=symbol, strict_exists=True
+    )
+    assert valid is found
+    assert (error is None) is found

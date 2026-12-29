@@ -932,15 +932,15 @@ def test_resolve_import_target_single_import_from_package_precision(tmp_path: Pa
     assert isinstance(node_rel_unq, ast.ImportFrom)
     assert sym_rel_unq == "fm"
 
-    # 5. Unresolvable relative ImportFrom (node.module is None) against qualified target fails safely
-    tree_rel_qual = ast.parse("from . import forbidden_mod\n")
+    # 5. Relative ImportFrom that does not import the target's name fails safely
+    tree_rel_qual = ast.parse("from . import other_mod\n")
     node_rel_qual, sym_rel_qual = SourceCodeTransformer.resolve_import_target(
         tree_rel_qual, 1, target_module="pkg.forbidden_mod"
     )
     assert node_rel_qual is None
     assert sym_rel_qual is None
 
-    tree_rel_multi = ast.parse("import os; from . import forbidden_mod\n")
+    tree_rel_multi = ast.parse("import os; from . import other_mod\n")
     node_rel_multi, sym_rel_multi = SourceCodeTransformer.resolve_import_target(
         tree_rel_multi, 1, target_module="pkg.forbidden_mod"
     )
@@ -949,9 +949,9 @@ def test_resolve_import_target_single_import_from_package_precision(tmp_path: Pa
 
     p_rel = tmp_path / "relative_unresolvable.py"
     p_rel.write_text(
-        "from . import forbidden_mod\n\n"
-        "def run(x: 'forbidden_mod.T'):\n"
-        "    return forbidden_mod.val\n",
+        "from . import other_mod\n\n"
+        "def run(x: 'other_mod.T'):\n"
+        "    return other_mod.val\n",
         encoding="utf-8",
     )
     f_rel = Finding(
