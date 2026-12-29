@@ -8,6 +8,7 @@ from typing import Any, Optional, Sequence
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from buttress.application.context import ApplicationContext
 from buttress.cli.commands.architecture_cmd import architecture_group, diff_cmd
@@ -46,11 +47,11 @@ def _get_exit_code_and_title(exc: ButtressError) -> tuple[int, str]:
 
 def _handle_buttress_error(exc: ButtressError, verbose: bool = False) -> None:
     exit_code, title = _get_exit_code_and_title(exc)
-    err_console.print(f"[bold red]{title} [{exc.error_code}]:[/bold red] {exc.message}")
+    err_console.print(f"[bold red]{title} [{exc.error_code}]:[/bold red] {escape(exc.message)}")
     if exc.resource:
-        err_console.print(f"[dim]Resource:[/dim] {exc.resource}")
+        err_console.print(f"[dim]Resource:[/dim] {escape(str(exc.resource))}")
     if exc.remediation:
-        err_console.print(f"[yellow]Remediation:[/yellow] {exc.remediation}")
+        err_console.print(f"[yellow]Remediation:[/yellow] {escape(str(exc.remediation))}")
     if verbose:
         import traceback
         err_console.print("\n[dim]Diagnostic Traceback:[/dim]")
@@ -59,7 +60,7 @@ def _handle_buttress_error(exc: ButtressError, verbose: bool = False) -> None:
 
 
 def _handle_unexpected_error(exc: Exception, verbose: bool = False) -> None:
-    err_console.print(f"[bold red]Unexpected Internal Failure:[/bold red] {exc}")
+    err_console.print(f"[bold red]Unexpected Internal Failure:[/bold red] {escape(str(exc))}")
     if verbose:
         import traceback
         err_console.print("\n[dim]Diagnostic Traceback:[/dim]")

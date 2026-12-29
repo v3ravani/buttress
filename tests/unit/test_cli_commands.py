@@ -467,14 +467,17 @@ class TestCliCommands:
             ["--root", str(tmp_path), "--config", str(config_file), "mod", "delete", "missing.mod"],
         )
 
-        # Rich strips bracketed TOML table names (e.g. [tool]) as markup tags in CLI error output.
+        # Bracketed TOML table names stay intact in CLI error output instead of being read as markup.
         assert result.exit_code == 3
         assert "CFG_INVALID" in result.output
-        assert "must be a TOML table." in result.output
+        assert ("[tool.buttress]" if is_buttress_table else "[tool]") in result.output
+        # Compare with wrapping removed, since the longer message wraps in the captured output.
+        normalized_output = " ".join(result.output.split())
+        assert "must be a TOML table." in normalized_output
         if is_buttress_table:
-            assert "scalar or array" in result.output
+            assert "scalar or array" in normalized_output
         else:
-            assert "scalar or array" not in result.output
+            assert "scalar or array" not in normalized_output
         assert "was not found in configuration." not in result.output
         assert config_file.read_bytes() == original_bytes
 

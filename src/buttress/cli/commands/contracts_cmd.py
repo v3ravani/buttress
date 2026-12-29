@@ -9,6 +9,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.application.context import ApplicationContext
@@ -210,26 +211,26 @@ def contracts_audit(
     if evaluation_errors:
         console.print(f"[bold red]Contract Evaluation Errors ({len(evaluation_errors)}):[/bold red]")
         for err in evaluation_errors:
-            console.print(f"  [red]•[/red] {err.get('contract', '<unknown>')}: {err.get('error', '')}")
+            console.print(f"  [red]•[/red] {escape(str(err.get('contract', '<unknown>')))}: {escape(str(err.get('error', '')))}")
         console.print()
 
     if conflicts:
         console.print(f"[bold red]Conflicts & Contradictions ({len(conflicts)}):[/bold red]")
         for c in conflicts:
-            console.print(f"  [red]•[/red] {c}")
+            console.print(f"  [red]•[/red] {escape(str(c))}")
         console.print()
 
     if ineffective:
         console.print(f"[bold yellow]Ineffective or Dead Contracts ({len(ineffective)}):[/bold yellow]")
         for ineff in ineffective:
-            console.print(f"  [yellow]•[/yellow] {ineff}")
+            console.print(f"  [yellow]•[/yellow] {escape(str(ineff))}")
         console.print()
 
     if stale_suppressions:
         console.print(f"[bold yellow]Stale Inline Suppressions ({len(stale_suppressions)}):[/bold yellow]")
         for supp in stale_suppressions:
             loc = f"{supp.get('file')}:{supp.get('line')}" if supp.get("file") else supp.get("source_module", "<unknown>")
-            console.print(f"  [yellow]•[/yellow] {supp.get('rule_name', 'ignore')} at {loc}")
+            console.print(f"  [yellow]•[/yellow] {escape(str(supp.get('rule_name', 'ignore')))} at {escape(str(loc))}")
         console.print()
 
     if evaluation_errors:

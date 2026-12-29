@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 
+from buttress.domain.contract import ContractResult, EvaluationSummary
 from buttress.domain.finding import Finding, Severity
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.import_statement import ImportKind, ImportStatement
@@ -11,6 +12,7 @@ from buttress.domain.module import SourceLocation
 from buttress.infrastructure.exporters.dot import export_graphviz_dot
 from buttress.infrastructure.exporters.json_export import (
     export_graph_json,
+    export_report_json,
 )
 from buttress.infrastructure.exporters.mermaid import export_mermaid
 from buttress.infrastructure.exporters.sarif import export_sarif
@@ -203,4 +205,94 @@ class TestExporters:
         assert region_offset == {"startLine": 2, "startColumn": 5, "endLine": 2, "endColumn": 13}
         flow_region = results[1]["codeFlows"][0]["threadFlows"][0]["locations"][0]["location"]["physicalLocation"]["region"]
         assert flow_region == {"startLine": 2, "startColumn": 5, "endLine": 2, "endColumn": 13}
+
+    @staticmethod
+    def _report_finding(finding_id: str, severity: Severity) -> Finding:
+        return Finding(
+            id=finding_id,
+            rule_name="LayerCheck",
+            contract_type="layers",
+            severity=severity,
+            message="Violation",
+        )
+
+    def test_export_report_json_counts_only_exported_findings(self) -> None:
+        error = self._report_finding("error-1", Severity.ERROR)
+        warning = self._report_finding("warning-1", Severity.WARNING)
+        info = self._report_finding("info-1", Severity.INFO)
+        summary = EvaluationSummary(
+            results=(
+                ContractResult(
+                    contract_name="layers",
+                    contract_type="layers",
+                    passed=False,
+                    findings=(error, warning, info),
+                ),
+            )
+        )
+
+        data = json.loads(export_report_json([error], summary))
+
+        assert data["total_findings"] == 1
+        assert data["findings_by_severity"] == {
+            "error": 1,
+            "warning": 0,
+            "info": 0,
+            "hint": 0,
+        }
+
+    def test_export_report_json_counts_partially_filtered_severities(self) -> None:
+        findings = [
+            self._report_finding("error-1", Severity.ERROR),
+            self._report_finding("error-2", Severity.ERROR),
+            self._report_finding("warning-1", Severity.WARNING),
+            self._report_finding("warning-2", Severity.WARNING),
+            self._report_finding("info-1", Severity.INFO),
+        ]
+        summary = EvaluationSummary(
+            results=(
+                ContractResult(
+                    contract_name="layers",
+                    contract_type="layers",
+                    passed=False,
+                    findings=tuple(findings),
+                ),
+            )
+        )
+        exported = [findings[0], findings[2], findings[3]]
+
+        data = json.loads(export_report_json(exported, summary))
+
+        assert data["total_findings"] == 3
+        assert data["findings_by_severity"] == {
+            "error": 1,
+            "warning": 2,
+            "info": 0,
+            "hint": 0,
+        }
+        assert sum(data["findings_by_severity"].values()) == data["total_findings"]
+
+    def test_export_report_json_counts_empty_filtered_findings(self) -> None:
+        error = self._report_finding("error-1", Severity.ERROR)
+        summary = EvaluationSummary(
+            results=(
+                ContractResult(
+                    contract_name="layers",
+                    contract_type="layers",
+                    passed=False,
+                    findings=(error,),
+                ),
+            )
+        )
+
+        data = json.loads(export_report_json([], summary))
+
+        assert data["total_findings"] == 0
+        assert data["findings"] == []
+        assert data["findings_by_severity"] == {
+            "error": 0,
+            "warning": 0,
+            "info": 0,
+            "hint": 0,
+        }
 

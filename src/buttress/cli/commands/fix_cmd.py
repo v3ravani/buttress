@@ -10,6 +10,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.syntax import Syntax
 from rich.table import Table
@@ -125,7 +126,7 @@ def fix_cmd(
             console.print(f"[dim]{verif.message}[/dim]")
             sys.exit(0)
         except Exception as exc:
-            err_console.print(f"[bold red]Rollback failed:[/bold red] {exc}")
+            err_console.print(f"[bold red]Rollback failed:[/bold red] {escape(str(exc))}")
             sys.exit(1)
 
     # 2. Handle History Mode
@@ -227,7 +228,7 @@ def fix_cmd(
         if plan.has_conflicts:
             console.print("[bold red]Warnings / Conflicts Detected:[/bold red]")
             for c in plan.conflicts:
-                console.print(f"  [red]![/red] {c}")
+                console.print(f"  [red]![/red] {escape(str(c))}")
 
         # If preview only, stop here
         if preview and not apply and not all_mode:
@@ -251,7 +252,7 @@ def fix_cmd(
                 f"behavioral changes or requiring attention."
             )
             for p in review_required:
-                console.print(f"  [yellow]?[/yellow] {p.file_path}: {p.explanation} [dim]({p.safety.value})[/dim]")
+                console.print(f"  [yellow]?[/yellow] {escape(str(p.file_path))}: {escape(str(p.explanation))} [dim]({p.safety.value})[/dim]")
 
             if yes:
                 console.print(
@@ -310,11 +311,11 @@ def fix_cmd(
             if verif.new_violations:
                 console.print(f"[bold red]New Violations Introduced ({len(verif.new_violations)}):[/bold red]")
                 for nv in verif.new_violations:
-                    console.print(f"  [red]-[/red] {nv.get('rule_name')}: {nv.get('message')}")
+                    console.print(f"  [red]-[/red] {escape(str(nv.get('rule_name')))}: {escape(str(nv.get('message')))}")
 
             console.print(f"\n[dim]Use 'buttress fix --undo {record.tx_id}' to safely revert this operation.[/dim]")
             sys.exit(0 if verif.status == VerificationStatus.SUCCESS else 1)
 
         except Exception as exc:
-            err_console.print(f"[bold red]Remediation execution failed:[/bold red] {exc}")
+            err_console.print(f"[bold red]Remediation execution failed:[/bold red] {escape(str(exc))}")
             sys.exit(1)

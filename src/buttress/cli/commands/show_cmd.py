@@ -8,6 +8,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 
 from buttress.api.project import Project
 from buttress.application.context import ApplicationContext
@@ -46,10 +47,10 @@ def show(
         project = Project.open(root=effective_root, config=effective_config, profile=effective_profile)
     except ButtressError as exc:
         exit_code, title = get_exit_code_and_title(exc)
-        err_console.print(f"[bold red]{title}:[/bold red] {exc}")
+        err_console.print(f"[bold red]{title}:[/bold red] {escape(str(exc))}")
         sys.exit(exit_code)
     except Exception as exc:
-        err_console.print(f"[bold red]Error:[/bold red] Could not open project: {exc}")
+        err_console.print(f"[bold red]Error:[/bold red] Could not open project: {escape(str(exc))}")
         sys.exit(5)
 
     try:
@@ -63,6 +64,6 @@ def show(
         console.print("\n[dim]Buttress server stopped.[/dim]")
         sys.exit(0)
     except Exception as exc:
-        err_console.print(f"[bold red]Server Error:[/bold red] {exc}")
+        err_console.print(f"[bold red]Server Error:[/bold red] {escape(str(exc))}")
         sys.exit(5)
 

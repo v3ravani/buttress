@@ -17,12 +17,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+import click
 import pytest
 from click.testing import CliRunner
+from rich.console import Console
 
+from buttress.cli import entrypoint
 from buttress.cli.commands.show_cmd import show
 from buttress.cli.entrypoint import cli
-from buttress.domain.exceptions import PluginLoadError, SecurityTraversalError
+from buttress.domain.exceptions import ConfigurationError, PluginLoadError, SecurityTraversalError
 
 
 def test_cli_exit_0_success():
@@ -266,3 +269,36 @@ severity = "warning"
     assert default_payload["passed"] is True
     assert default_payload["passed_contracts"] == 1
     assert default_payload["failed_contracts"] == 0
+
+
+def _record_error_console(monkeypatch: pytest.MonkeyPatch) -> Console:
+    console = Console(record=True, width=200)
+    monkeypatch.setattr(entrypoint, "err_console", console)
+    return console
+
+
+def test_configuration_error_keeps_bracketed_text(monkeypatch: pytest.MonkeyPatch):
+    """A [tool.buttress] section name must survive Rich markup in the error output."""
+    console = _record_error_console(monkeypatch)
+    with pytest.raises(click.exceptions.Exit) as exc_info:
+        entrypoint._handle_buttress_error(ConfigurationError("Invalid tag [tool.buttress] in config"))
+    assert exc_info.value.exit_code == 3
+    assert "[tool.buttress]" in console.export_text()
+
+
+def test_configuration_error_with_closing_tag_exits_cleanly(monkeypatch: pytest.MonkeyPatch):
+    """Text like [/foo] used to raise rich.errors.MarkupError instead of exiting with code 3."""
+    console = _record_error_console(monkeypatch)
+    with pytest.raises(click.exceptions.Exit) as exc_info:
+        entrypoint._handle_buttress_error(ConfigurationError("Invalid tag [/foo] here"))
+    assert exc_info.value.exit_code == 3
+    assert "[/foo]" in console.export_text()
+
+
+def test_unexpected_error_keeps_bracketed_text(monkeypatch: pytest.MonkeyPatch):
+    """Unexpected exceptions are printed literally, including bracketed text."""
+    console = _record_error_console(monkeypatch)
+    with pytest.raises(click.exceptions.Exit) as exc_info:
+        entrypoint._handle_unexpected_error(RuntimeError("bad [tool.buttress] value"))
+    assert exc_info.value.exit_code == 5
+    assert "[tool.buttress]" in console.export_text()
