@@ -1387,6 +1387,16 @@ forbidden_modules = ["b"]
         assert rb_rec.rolled_back is True
         assert "import pkg.bad" in (tmp_path / "src" / "pkg" / "caller.py").read_text(encoding="utf-8")
 
+    @pytest.mark.parametrize("extra", ["", "[tool.other]\nenabled = true\n"])
+    def test_delete_contract_preserves_foreign_pyproject_contracts(self, tmp_path: Path, extra: str) -> None:
+        cfg = tmp_path / "pyproject.toml"
+        original = ('# Owned by another tool\n[[contracts]]\nname = "Foreign"\n' + extra).encode()
+        cfg.write_bytes(original)
+        project = Project(root=tmp_path, config=ButtressConfig(), config_path=cfg)
+
+        assert project.delete_contract("Foreign") is False
+        assert cfg.read_bytes() == original
+
     def test_add_contract_creates_missing_pyproject_tables(self, tmp_path: Path) -> None:
         cfg = tmp_path / "pyproject.toml"
         cfg.write_text(

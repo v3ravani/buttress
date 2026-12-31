@@ -485,28 +485,41 @@ class Project:
             if not cfg_file.is_file():
                 return False
 
-            found = [False]
+            found = False
+            missing_table = False
 
             def _modify(raw: dict[str, Any]) -> None:
-                is_pyproject = "tool" in raw and isinstance(raw.get("tool"), dict) and "buttress" in raw["tool"]
-                target_dict = raw["tool"]["buttress"] if is_pyproject else raw
+                nonlocal found, missing_table
+                target_dict = raw
+                if cfg_file.name == "pyproject.toml":
+                    tool = raw.get("tool")
+                    if tool is None or (isinstance(tool, dict) and "buttress" not in tool):
+                        missing_table = True
+                        return
+                    if not isinstance(tool, dict) or not isinstance(tool.get("buttress"), dict):
+                        return
+                    target_dict = tool["buttress"]
+
                 contracts_raw = target_dict.get("contracts", [])
                 contracts_list = self._normalize_contracts_raw(contracts_raw)
 
                 initial_len = len(contracts_list)
                 new_list = [c for c in contracts_list if c.get("name") != contract_name]
                 if len(new_list) < initial_len:
-                    found[0] = True
+                    found = True
                     target_dict["contracts"] = new_list
 
             update_toml_transaction(cfg_file, _modify, skip_if_unchanged=True)
+            if missing_table:
+                return False
+
             reload_ctx = ApplicationContext(project_root=self.root, config_path=cfg_file)
             reloaded_cfg, resolved_cfg_path = resolve_project_configuration(
                 reload_ctx,
                 profile=self._profile,
             )
             self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
-            return found[0]
+            return found
 
     def save_contracts(self, contracts: list[dict[str, Any]]) -> None:
         """Update in-memory contracts and persist to buttress.toml or pyproject.toml atomically."""

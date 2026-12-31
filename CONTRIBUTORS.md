@@ -24,6 +24,7 @@ Please follow these rules when updating this file:
 - [ayushdwivedi-stack](https://github.com/ayushdwivedi-stack)
 - [BlaZe08-Dev](https://github.com/BlaZe08-Dev)
 - [chintamahathi](https://github.com/chintamahathi)
+- [EnternalBlue07](https://github.com/EnternalBlue07)
 - [ff66ccff](https://github.com/ff66ccff)
 - [gagankishoreint-glitch](https://github.com/gagankishoreint-glitch)
 - [gauravkangale](https://github.com/gauravkangale)

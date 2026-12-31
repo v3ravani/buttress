@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Keep unrelated root-level contracts in `pyproject.toml` intact when deleting a Buttress contract (#246).
 - Prevent unsafe lazy import remediation when a function docstring
   shares a line with another statement.
 - Account for variadic parameter annotations in synchronous and
