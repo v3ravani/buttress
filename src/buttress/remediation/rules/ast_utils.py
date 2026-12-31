@@ -7,6 +7,15 @@ import re
 from typing import Optional
 
 
+def is_wildcard_import(node: ast.AST) -> bool:
+    """Return True when `node` is a star import (`from pkg import *`).
+
+    A star import binds every public name of the target package, so no single
+    imported symbol can be resolved for it and no automatic edit may rewrite it.
+    """
+    return isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names)
+
+
 class SymbolUsageVisitor(ast.NodeVisitor):
     """Inspects AST to determine where and how a symbol is referenced."""
 
@@ -164,6 +173,11 @@ def extract_imported_symbol(
     message: Optional[str] = None,
 ) -> Optional[str]:
     """Identify the specific imported symbol or alias at the target line."""
+    if is_wildcard_import(node):
+        # `from pkg import *` has no single symbol to name; callers must treat the
+        # statement as manual-only rather than guess at one.
+        return None
+
     if isinstance(node, ast.Import):
         # 1. Match explicit target_symbol
         if target_symbol:
