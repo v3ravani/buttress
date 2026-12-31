@@ -7,7 +7,7 @@ import pytest
 
 from buttress.domain.finding import Finding, Severity
 from buttress.domain.module import SourceLocation
-from buttress.remediation.models import FixabilityStatus
+from buttress.remediation.models import FixabilityStatus, SafetyClassification
 from buttress.remediation.rules.ast_utils import analyze_symbol_usage
 from buttress.remediation.rules.builtin import (
     LazyImportWrapperRule,
@@ -1753,3 +1753,95 @@ def test_module_policy_deprecation_verifies_the_symbol_on_disk(tmp_path: Path, m
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability != FixabilityStatus.AUTOMATIC
     assert "thing" in (proposal.explanation or "")
+
+
+def test_extract_imported_symbol_rejects_wildcard_import() -> None:
+    from buttress.remediation.rules.ast_utils import extract_imported_symbol
+
+    node = ast.parse("from pkg import *").body[0]
+
+    assert (
+        extract_imported_symbol(
+            node, target_line=1, target_module="pkg", message="Forbidden import of 'pkg'."
+        )
+        is None
+    )
+    assert extract_imported_symbol(node, target_line=1) is None
+
+
+def test_resolve_import_target_skips_wildcard_import() -> None:
+    from buttress.remediation.transformer import SourceCodeTransformer
+
+    tree = ast.parse("from pkg import *\n\nprint(helper())\n")
+
+    assert SourceCodeTransformer.resolve_import_target(tree, 1, target_module="pkg") == (None, None)
+
+
+def test_resolve_import_target_skips_wildcard_import_on_shared_line() -> None:
+    from buttress.remediation.transformer import SourceCodeTransformer
+
+    tree = ast.parse("from pkg import *; import os\n\nprint(os.getcwd())\n")
+
+    # The star import is never resolved to "*", not even as a last-resort tier match.
+    assert SourceCodeTransformer.resolve_import_target(tree, 1, target_module="pkg") == (None, None)
+
+    # A real import sharing the line still resolves.
+    node, sym = SourceCodeTransformer.resolve_import_target(tree, 1, target_module="os")
+    assert isinstance(node, ast.Import)
+    assert sym == "os"
+
+
+def test_remove_unused_forbidden_import_skips_wildcard_import(
+    tmp_path: Path, mock_context
+) -> None:
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text("from forbidden_dep import *\n\n\ndef run():\n    return helper()\n", encoding="utf-8")
+
+    finding = Finding(
+        id="f_wildcard",
+        rule_name="forbidden_boundary",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden direct import: 'pkg.mod' imports 'forbidden_dep'.",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "forbidden_dep"),
+    )
+
+    rule = RemoveUnusedForbiddenImportRule()
+    assert rule.can_remediate(finding, mock_context) is False
+
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability != FixabilityStatus.AUTOMATIC
+    assert proposal.safety != SafetyClassification.SAFE
+    assert proposal.diff is None
+    assert proposal.edits == ()
+
+
+def test_remove_unused_forbidden_import_skips_wildcard_import_on_shared_line(
+    tmp_path: Path, mock_context
+) -> None:
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from forbidden_dep import *; import os\n\n\ndef run():\n    return os.getcwd()\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_wildcard_shared",
+        rule_name="forbidden_boundary",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden direct import: 'pkg.mod' imports 'forbidden_dep'.",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "forbidden_dep"),
+    )
+
+    rule = RemoveUnusedForbiddenImportRule()
+    assert rule.can_remediate(finding, mock_context) is False
+
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability != FixabilityStatus.AUTOMATIC
+    assert proposal.safety != SafetyClassification.SAFE
+    assert proposal.diff is None
