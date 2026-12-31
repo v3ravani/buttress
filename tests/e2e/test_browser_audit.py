@@ -13,6 +13,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Generator
 from urllib.parse import parse_qs, urlparse
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 pytest.importorskip("playwright", reason="playwright is required for live browser E2E tests")
-from playwright.sync_api import Browser, expect, sync_playwright
+from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 from buttress.api.project import Project
 from buttress.server.server import ButtressServer
@@ -544,6 +545,37 @@ class TestBrowserAuditAndInteractionMatrix:
         assert "linkedin" not in about_text.lower()
 
         context.close()
+
+    @pytest.mark.parametrize(
+        "safety", ["safe", "potential_side_effects", "potential_behavioral_change", "requires_attention"]
+    )
+    def test_selected_fix_safety_confirmation(
+        self, audit_project: tuple[ButtressServer, str, Path], browser: Browser, safety: str
+    ) -> None:
+        _, url, _ = audit_project
+
+        def set_safety(route: Route) -> None:
+            response = route.fetch()
+            proposal = response.json()
+            proposal["safety"] = safety
+            route.fulfill(response=response, json=proposal)
+
+        with browser.new_context() as context:
+            page = context.new_page()
+            page.route("**/api/v1/remediations/preview/*", set_safety)
+            page.goto(f"{url}#remediation", wait_until="networkidle")
+            page.locator("#rem-suggestions-list .item-list-btn").first.click()
+            page.locator("#btn-apply-single-fix").click()
+            body = page.locator("#confirm-modal-body")
+            accept = page.locator("#confirm-modal-accept")
+            expect(body).to_be_visible()
+            if safety == "safe":
+                expect(body).not_to_contain_text("Warning")
+                expect(accept).to_have_class(re.compile(r"\bbtn-primary\b"))
+            else:
+                expect(body).to_contain_text("Warning")
+                expect(body).to_contain_text(safety)
+                expect(accept).to_have_class(re.compile(r"\bbtn-danger-outline\b"))
 
     def test_10_remediation_preview_apply_history_and_undo(
         self, audit_project: tuple[ButtressServer, str, Path], browser: Browser

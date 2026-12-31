@@ -575,14 +575,20 @@ export async function renderRemediation(container, { isStale }) {
 
   btnApplySingle.addEventListener("click", async () => {
     if (!activeProposal) return;
+    const proposal = activeProposal;
+    const needsReview = proposal.safety !== "safe";
+    const warning = needsReview
+      ? `<p class="text-err"><strong>Warning: ${escapeHtml(proposal.safety || "unknown")}</strong>. Review the diff before applying this fix.</p>`
+      : "";
     const ok = await openConfirmModal({
       title: "Apply Remediation Patch",
-      bodyHtml: `Apply automated AST fix for <code class="mono">${escapeHtml(activeProposal.rule_name)}</code> in <code class="mono">${escapeHtml(activeProposal.file_path || "")}</code>?`,
+      bodyHtml: `${warning}Apply automated AST fix for <code class="mono">${escapeHtml(proposal.rule_name)}</code> in <code class="mono">${escapeHtml(proposal.file_path || "")}</code>?`,
       confirmLabel: "Apply Fix",
+      dangerous: needsReview,
     });
     if (!ok) return;
     try {
-      const res = await API.applyRemediation({ finding_id: activeProposal.finding_id });
+      const res = await API.applyRemediation({ finding_id: proposal.finding_id });
       await resetOptionsAfterMutation();
       showRemediationApplyToast(res, "Fix applied");
       await Promise.all([loadPlan(), loadHistory()]);
