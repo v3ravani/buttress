@@ -657,9 +657,9 @@ def register_api_routes(router: Router, project: Project) -> None:
             pkg_instabilities: dict[str, float] = {}
             packages = list({m.split(".")[0] for m in modules})
             for pkg in packages:
-                pkg_mods = [m for m in modules if m == pkg or m.startswith(f"{pkg}.")]
-                ca = sum(len(graph.direct_dependents(m)) for m in pkg_mods)
-                ce = sum(len(graph.direct_dependencies(m)) for m in pkg_mods)
+                pkg_mods = {m for m in modules if m == pkg or m.startswith(f"{pkg}.")}
+                ca = sum(len(graph.direct_dependents(m) - pkg_mods) for m in pkg_mods)
+                ce = sum(len(graph.direct_dependencies(m) - pkg_mods) for m in pkg_mods)
                 i = (ce / (ca + ce)) if (ca + ce) > 0 else 0.0
                 pkg_instabilities[pkg] = round(i, 3)
 

@@ -270,6 +270,113 @@ const renderInspector = new Function(
             assert "package_instability" in data
             assert "cycle_density" in data
             assert data["cycle_density"] == 0.0
+    def test_api_get_health_ignores_internal_dependencies(
+        self, tmp_path: Path
+    ) -> None:
+        # Create an isolated package with an internal dependency.
+        src = tmp_path / "src" / "acme"
+        src.mkdir(parents=True)
+
+        (src / "__init__.py").write_text("", encoding="utf-8")
+        (src / "a.py").write_text(
+            "from acme.b import value\n", encoding="utf-8"
+        )
+        (src / "b.py").write_text(
+            "value = 42\n", encoding="utf-8"
+        )
+
+        (tmp_path / "buttress.toml").write_text(
+            'source_roots = ["src"]\n'
+            'project_packages = ["acme"]\n',
+            encoding="utf-8",
+        )
+
+        project = Project.open(tmp_path)
+        router = Router()
+        register_api_routes(router, project)
+
+        response = router.dispatch(
+            Request("GET", "/api/v1/health", {}, {}, b"")
+        )
+
+        assert response is not None
+        assert response.status_code == 200
+
+        data = json.loads(response.body)
+
+        assert project.graph is not None
+        assert "acme.b" in project.graph.direct_dependencies("acme.a")
+        assert data["package_instability"]["acme"] == 0.0
+
+    def test_api_get_health_cross_package_dependencies(
+        self, tmp_path: Path
+    ) -> None:
+        # Create two packages.
+        acme = tmp_path / "src" / "acme"
+        beta = tmp_path / "src" / "beta"
+
+        acme.mkdir(parents=True)
+        beta.mkdir(parents=True)
+
+        # Initialize both packages.
+        (acme / "__init__.py").write_text("", encoding="utf-8")
+        (beta / "__init__.py").write_text("", encoding="utf-8")
+
+        # Create modules and dependencies.
+        (acme / "a.py").write_text(
+            "import acme.b\n"
+            "import beta.a\n",
+            encoding="utf-8",
+        )
+
+        (acme / "b.py").write_text(
+            "import beta.a\n",
+            encoding="utf-8",
+        )
+
+        (beta / "a.py").write_text(
+            "value = 42\n",
+            encoding="utf-8",
+        )
+
+        (beta / "b.py").write_text(
+            "import acme.a\n",
+            encoding="utf-8",
+        )
+
+        # Configure the project.
+        (tmp_path / "buttress.toml").write_text(
+            'source_roots = ["src"]\n'
+            'project_packages = ["acme", "beta"]\n',
+            encoding="utf-8",
+        )
+
+        # Open the project and register API routes.
+        project = Project.open(tmp_path)
+        router = Router()
+        register_api_routes(router, project)
+
+        # Send a request to the health endpoint.
+        response = router.dispatch(
+            Request("GET", "/api/v1/health", {}, {}, b"")
+        )
+
+        assert response is not None
+        assert response.status_code == 200
+
+        data = json.loads(response.body)
+
+        # Verify that the dependency graph was built correctly.
+        assert project.graph is not None
+
+        assert "acme.b" in project.graph.direct_dependencies("acme.a")
+        assert "beta.a" in project.graph.direct_dependencies("acme.a")
+        assert "beta.a" in project.graph.direct_dependencies("acme.b")
+        assert "acme.a" in project.graph.direct_dependencies("beta.b")
+
+        # Verify package instability.
+        assert data["package_instability"]["acme"] == 0.667
+        assert data["package_instability"]["beta"] == 0.333
 
     def test_api_get_reports_export(self, running_server: tuple[ButtressServer, str]) -> None:
         _, base_url = running_server

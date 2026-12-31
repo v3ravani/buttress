@@ -56,7 +56,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **TYPE_CHECKING Remediation Scope and Docstring Preservation (#147)**: Updated `SourceCodeTransformer.wrap_in_type_checking()` to recognize only module-level `TYPE_CHECKING` imports that bind the expected name, avoid treating conditional imports as module-level bindings, and prevent function/class-local guards from being reused. Preserved module-level guards nested within control-flow blocks and ensured generated imports are inserted after module docstrings. Added regression tests for aliased imports, conditional imports, nested guards, and multiline module docstring preservation.
 - Fixed closed layers with absent optional tiers, overlapping package matches, cross-container checks and finding order in `LayersContract` (#192).
 - **Graph Exporter Escaping and UNC Path Preservation (#208)**: Updated `export_graphviz_dot()` to quote graph names and correctly escape backslashes and quotes in node and edge identifiers. Updated `export_mermaid()` to encode double quotes in labels using `#quot;`. Fixed `to_posix_path()` to preserve leading double slashes on UNC paths while normalizing redundant separators. Added regression tests covering all three fixes.
-
+- **Package Instability Calculation (#265)**: Fixed `GET /api/v1/health` to exclude intra-package dependencies when calculating afferent and efferent coupling. Added regression tests for isolated packages and mixed internal and cross-package dependencies.
 ## [0.3.0] - 2026-12-27
 
 ### Added
