@@ -53,3 +53,4 @@ Please follow these rules when updating this file:
 - [surya57596](https://github.com/surya57596)
 - [VanshikaChauhan4](https://github.com/VanshikaChauhan4)
 - [wanwujiehuyi-web](https://github.com/wanwujiehuyi-web)
+- [yashbiyani-34](https://github.com/yashbiyani-34)
