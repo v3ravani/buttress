@@ -13,7 +13,7 @@ from buttress.remediation.models import (
     RemediationProposal,
     SafetyClassification,
 )
-from buttress.remediation.rules.ast_utils import analyze_symbol_usage
+from buttress.remediation.rules.ast_utils import analyze_symbol_usage, is_wildcard_import
 from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
@@ -47,8 +47,30 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
         if not node or not target_sym:
             return False
 
+        if is_wildcard_import(node) or target_sym == "*":
+            # A star import binds every public name of the target package, so finding no
+            # reference to "*" proves nothing: deleting the statement would break code
+            # that reaches those names through it.
+            return False
+
         usage = analyze_symbol_usage(tree, target_sym)
         return usage.total_references == 0
+
+    def _wildcard_import_proposal(self, finding: Finding) -> RemediationProposal:
+        """Manual-only proposal for a star import, which binds an unknown set of names."""
+        return RemediationProposal(
+            proposal_id=f"prop_{finding.id}",
+            finding_id=finding.id,
+            rule_id=self.rule_id,
+            rule_name=self.name,
+            fixability=FixabilityStatus.MANUAL,
+            safety=SafetyClassification.REQUIRES_ATTENTION,
+            explanation=(
+                "Wildcard import 'from ... import *' binds an unknown set of names, so it cannot "
+                "be removed automatically without risking runtime NameError. Review the import "
+                "manually."
+            ),
+        )
 
     def evaluate(self, finding: Finding, context: Any = None) -> RemediationProposal:
         full_path, source = self._get_file_and_source(finding, context)
@@ -76,7 +98,10 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
                 blocked_reason=f"Python syntax error on line {exc.lineno}",
             )
 
-        if not SourceCodeTransformer.find_import_candidates_at_line(tree, finding.location.line):
+        candidates = SourceCodeTransformer.find_import_candidates_at_line(
+            tree, finding.location.line
+        )
+        if not candidates:
             return RemediationProposal(
                 proposal_id=f"prop_{finding.id}",
                 finding_id=finding.id,
@@ -93,6 +118,12 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
             target_module=finding.target_module,
             message=finding.message,
         )
+        has_wildcard_import = any(is_wildcard_import(candidate) for candidate in candidates)
+        if has_wildcard_import and (
+            node is None or is_wildcard_import(node) or target_sym == "*"
+        ):
+            return self._wildcard_import_proposal(finding)
+
         if not node or not target_sym:
             return RemediationProposal(
                 proposal_id=f"prop_{finding.id}",
