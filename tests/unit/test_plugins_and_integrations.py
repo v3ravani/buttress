@@ -759,6 +759,28 @@ def test_github_actions_format_annotation() -> None:
     assert "::Cannot import domain model into presentation" in anno
 
 
+def test_github_actions_columns_convert_zero_based_locations() -> None:
+    finding = Finding(
+        id="f-columns",
+        rule_name="ColumnRule",
+        contract_type="test",
+        severity=Severity.ERROR,
+        message="column mismatch",
+        location=SourceLocation(
+            file_path=Path("src/app/main.py"),
+            line=5,
+            column=0,
+            end_line=5,
+            end_column=14,
+        ),
+    )
+
+    annotation = format_github_annotation(finding)
+
+    assert "col=1" in annotation
+    assert "endColumn=15" in annotation
+
+
 def test_github_actions_format_multiple() -> None:
     f1 = Finding(
         id="f1",
