@@ -19,7 +19,7 @@ from typing import Iterator, Optional, Sequence
 from buttress.domain.exceptions import SourceAnalysisError
 from buttress.remediation.conflicts import ConflictDetector
 from buttress.remediation.models import FileEdit, FixabilityStatus, SafetyClassification
-from buttress.remediation.rules.ast_utils import extract_imported_symbol
+from buttress.remediation.rules.ast_utils import extract_imported_symbol, is_wildcard_import
 
 
 class SourceTransformationError(SourceAnalysisError):
@@ -856,6 +856,10 @@ class SourceCodeTransformer:
             return None, None
         if len(candidates) == 1:
             node = candidates[0]
+            if is_wildcard_import(node):
+                # `from pkg import *` names no single symbol, so there is nothing to
+                # resolve and callers must fall back to a manual proposal.
+                return None, None
             if (
                 isinstance(node, ast.ImportFrom)
                 and target_module
@@ -876,6 +880,10 @@ class SourceCodeTransformer:
         best_tier: Optional[int] = None
         best_matches: list[tuple[ast.Import | ast.ImportFrom, str]] = []
         for cand in candidates:
+            if is_wildcard_import(cand):
+                # Never resolve a star import to "*": skip it and let the remaining
+                # candidates compete on specificity.
+                continue
             matched = SourceCodeTransformer._match_import_candidate_tiers(
                 cand,
                 target_module=target_module,
