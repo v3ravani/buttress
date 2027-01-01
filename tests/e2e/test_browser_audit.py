@@ -572,10 +572,14 @@ class TestBrowserAuditAndInteractionMatrix:
             if safety == "safe":
                 expect(body).not_to_contain_text("Warning")
                 expect(accept).to_have_class(re.compile(r"\bbtn-primary\b"))
+                expect(accept).to_be_focused()
             else:
                 expect(body).to_contain_text("Warning")
                 expect(body).to_contain_text(safety)
                 expect(accept).to_have_class(re.compile(r"\bbtn-danger-outline\b"))
+                expect(page.locator("#confirm-modal-cancel")).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(page.locator("#btn-apply-single-fix")).to_be_focused()
 
     def test_10_remediation_preview_apply_history_and_undo(
         self, audit_project: tuple[ButtressServer, str, Path], browser: Browser
