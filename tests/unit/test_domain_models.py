@@ -244,6 +244,16 @@ class TestSuppression:
         assert expired_supp.is_expired()
         assert not valid_supp.is_expired()
 
+    @pytest.mark.parametrize("expires", ["not-a-date", "2025/01/01", "2025-13-01"])
+    def test_expiration_rejects_malformed_date(self, expires: str) -> None:
+        supp = Suppression(
+            kind=SuppressionKind.CONFIG_RULE,
+            source_module="pkg.a",
+            expires=expires,
+        )
+        with pytest.raises(ValueError, match="Invalid suppression expiration date"):
+            supp.is_expired()
+
     def test_suppression_manager(self) -> None:
         supp = Suppression(
             kind=SuppressionKind.CONFIG_RULE,
