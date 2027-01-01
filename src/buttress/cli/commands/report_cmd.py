@@ -8,6 +8,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.application.analysis_service import AnalysisService
@@ -105,7 +106,7 @@ def report_cmd(
         return
 
     # Terminal report
-    console.print(f"\n[bold cyan]Dependency Report for '{module_name}'[/bold cyan]\n")
+    console.print(f"\n[bold cyan]Dependency Report for '{escape(module_name)}'[/bold cyan]\n")
 
     if show_deps:
         table_deps = Table(title=f"Direct Dependencies ({len(deps)})", header_style="bold green")
