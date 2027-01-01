@@ -93,19 +93,25 @@ class PluginLoader:
                 f"Class '{cls.__name__}' is abstract and cannot be directly registered as a contract evaluator.",
             )
 
-    def _derive_contract_type(self, contract_cls: Type[BaseContract], explicit_name: Optional[str] = None) -> str:
+    def _derive_contract_type(
+        self,
+        contract_cls: Type[BaseContract],
+        explicit_name: Optional[str] = None,
+    ) -> str:
         """Derive the canonical contract_type identifier for a contract class."""
         if explicit_name:
             return explicit_name.strip().lower()
 
-        # Check if contract_type is explicitly defined directly on this class (not inherited generic "custom")
         if "contract_type" in contract_cls.__dict__:
             c_type = contract_cls.__dict__["contract_type"]
             if c_type and isinstance(c_type, str):
                 return c_type.strip().lower()
 
         c_type = getattr(contract_cls, "contract_type", None)
-        if c_type and isinstance(c_type, str) and c_type.strip().lower() not in ("custom", "declarative"):
+        if c_type and isinstance(c_type, str) and c_type.strip().lower() not in (
+            "custom",
+            "declarative",
+        ):
             return c_type.strip().lower()
 
         name = contract_cls.__name__.lower()
@@ -130,7 +136,6 @@ class PluginLoader:
         resolved_path = self._resolve_file_path(file_path)
         source_key = str(resolved_path)
 
-        # Generate a unique module name based on path hash
         path_hash = hashlib.sha256(source_key.encode("utf-8")).hexdigest()[:12]
         module_name = f"_buttress_plugin_{resolved_path.stem}_{path_hash}"
 
@@ -143,26 +148,47 @@ class PluginLoader:
                 )
 
             module = importlib.util.module_from_spec(spec)
+
+            # Preserve existing registrations so a failed reload can restore them.
             previous_module = sys.modules.get(module_name)
+            previous_loaded_module = self._loaded_modules.get(source_key)
+
             sys.modules[module_name] = module
+
             try:
                 spec.loader.exec_module(module)
+
+                # Extraction can also fail, so it must remain inside this cleanup block.
+                self._loaded_modules[source_key] = module
+
+                return self._extract_and_register(
+                    module,
+                    source=source_key,
+                    target_class=target_class,
+                )
+
             except BaseException:
-                if previous_module is None:
-                    sys.modules.pop(module_name, None)
-                else:
+                # Restore the previous module or remove the rejected module.
+                if previous_module is not None:
                     sys.modules[module_name] = previous_module
+                else:
+                    sys.modules.pop(module_name, None)
+
+                if previous_loaded_module is not None:
+                    self._loaded_modules[source_key] = previous_loaded_module
+                else:
+                    self._loaded_modules.pop(source_key, None)
+
                 raise
-            self._loaded_modules[source_key] = module
+
         except Exception as exc:
             if isinstance(exc, (PluginLoadError, SecurityTraversalError)):
                 raise
+
             raise PluginLoadError(
                 source_key,
                 f"Error executing plugin file: {exc}",
             ) from exc
-
-        return self._extract_and_register(module, source=source_key, target_class=target_class)
 
     def load_module(
         self,
@@ -192,11 +218,13 @@ class PluginLoader:
     def _register_remediation_rule(self, rule_cls: Any, source: str) -> Any:
         """Instantiate, validate, and register a concrete BaseRemediationRule subclass."""
         assert self.remediation_registry is not None
+
         if inspect.isabstract(rule_cls):
             raise PluginLoadError(
                 source,
                 f"Class '{rule_cls.__name__}' is abstract and cannot be directly registered as a remediation rule.",
             )
+
         try:
             rule_inst = rule_cls()
             self.remediation_registry.register(rule_inst, allow_override=True)
@@ -210,6 +238,7 @@ class PluginLoader:
             )
             if isinstance(exc, PluginError):
                 raise
+
             raise PluginLoadError(
                 source,
                 f"Failed to instantiate or register remediation rule '{rule_cls.__name__}': {exc}",
@@ -225,18 +254,20 @@ class PluginLoader:
         from buttress.remediation.rules.base import BaseRemediationRule
         from buttress.remediation.rules.custom import CustomRemediationRule
 
-        # 1. If explicit class name requested
         if target_class:
             if not hasattr(module, target_class):
                 raise PluginLoadError(
                     source,
                     f"Module '{source}' does not contain expected class '{target_class}'.",
                 )
+
             cls = getattr(module, target_class)
+
             if inspect.isclass(cls) and issubclass(cls, BaseRemediationRule):
                 if self.remediation_registry is not None:
                     self._register_remediation_rule(cls, f"{source}:{target_class}")
                 return []
+
             self._validate_contract_class(cls, f"{source}:{target_class}")
             c_type = self._derive_contract_type(cls)
             self.registry.register(c_type, cls, source=source)
@@ -244,24 +275,29 @@ class PluginLoader:
 
         hook_executed = False
         has_remediation_hook = False
-
-        # 2. Check for optional register_contracts hook function
         discovered_contracts: list[Type[BaseContract]] = []
+
         if hasattr(module, "register_contracts") and callable(module.register_contracts):
             try:
                 before_types = set(self.registry.list_types())
                 module.register_contracts(self.registry)
                 after_types = set(self.registry.list_types())
                 new_types = after_types - before_types
-                discovered_contracts.extend([self.registry.get_contract_class(t) for t in sorted(new_types)])
+                discovered_contracts.extend(
+                    [self.registry.get_contract_class(t) for t in sorted(new_types)]
+                )
                 hook_executed = True
             except Exception as exc:
                 if isinstance(exc, PluginError):
                     raise
-                raise PluginLoadError(source, f"Contract registration hook failed: {exc}") from exc
+                raise PluginLoadError(
+                    source,
+                    f"Contract registration hook failed: {exc}",
+                ) from exc
 
-        # 3. Check for optional register_remediation_rules or register_remediations hook function
-        if hasattr(module, "register_remediation_rules") and callable(module.register_remediation_rules):
+        if hasattr(module, "register_remediation_rules") and callable(
+            module.register_remediation_rules
+        ):
             has_remediation_hook = True
             if self.remediation_registry is not None:
                 try:
@@ -270,7 +306,11 @@ class PluginLoader:
                 except Exception as exc:
                     if isinstance(exc, PluginError):
                         raise
-                    raise PluginLoadError(source, f"Remediation registration hook failed: {exc}") from exc
+                    raise PluginLoadError(
+                        source,
+                        f"Remediation registration hook failed: {exc}",
+                    ) from exc
+
         elif hasattr(module, "register_remediations") and callable(module.register_remediations):
             has_remediation_hook = True
             if self.remediation_registry is not None:
@@ -280,10 +320,14 @@ class PluginLoader:
                 except Exception as exc:
                     if isinstance(exc, PluginError):
                         raise
-                    raise PluginLoadError(source, f"Remediation registration hook failed: {exc}") from exc
+                    raise PluginLoadError(
+                        source,
+                        f"Remediation registration hook failed: {exc}",
+                    ) from exc
 
-        # 4. Automatic discovery: inspect module attributes for BaseContract subclasses
-        if not (hasattr(module, "register_contracts") and callable(module.register_contracts)):
+        if not (
+            hasattr(module, "register_contracts") and callable(module.register_contracts)
+        ):
             for _name, obj in inspect.getmembers(module):
                 if (
                     inspect.isclass(obj)
@@ -293,13 +337,17 @@ class PluginLoader:
                     and getattr(obj, "__module__", "") == module.__name__
                 ):
                     c_type = self._derive_contract_type(obj)
-                    if not self.registry.is_registered(c_type) or self.registry.get_contract_class(c_type) != obj:
+                    if (
+                        not self.registry.is_registered(c_type)
+                        or self.registry.get_contract_class(c_type) != obj
+                    ):
                         self.registry.register(c_type, obj, source=source)
+
                     if obj not in discovered_contracts:
                         discovered_contracts.append(obj)
 
-        # 5. Automatic discovery: inspect module attributes for BaseRemediationRule subclasses
         discovered_rules: list[BaseRemediationRule] = []
+
         if self.remediation_registry is not None and not has_remediation_hook:
             for _name, obj in inspect.getmembers(module):
                 if (
@@ -331,30 +379,36 @@ class PluginLoader:
         - Dot-syntax class reference: 'my_company_rules.contracts.NamingContract'
         """
         if not target or not isinstance(target, str):
-            raise PluginLoadError(str(target), "Target specification must be a non-empty string.")
+            raise PluginLoadError(
+                str(target),
+                "Target specification must be a non-empty string.",
+            )
 
         target = target.strip()
         target_class: Optional[str] = None
 
-        # Check if colon separates module/file from class name (ignoring Windows drive letter like C:\)
         last_colon_idx = target.rfind(":")
+
         if last_colon_idx > 1:
             specifier = target[:last_colon_idx].strip()
             target_class = target[last_colon_idx + 1:].strip()
-        elif last_colon_idx == 1 and not (len(target) > 2 and target[0].isalpha() and target[1] == ":"):
-            # Single character module name with colon (rare/edge case)
+
+        elif last_colon_idx == 1 and not (
+            len(target) > 2 and target[0].isalpha() and target[1] == ":"
+        ):
             specifier = target[:1].strip()
             target_class = target[2:].strip()
+
         else:
             specifier = target
 
-        # Determine if specifier is a file path
         is_file = (
             specifier.endswith(".py")
             or "/" in specifier
             or "\\" in specifier
             or specifier.startswith(".")
         )
+
         if not is_file and self.project_root:
             candidate = (self.project_root / specifier).resolve()
             if candidate.is_file() and candidate.suffix == ".py":
@@ -363,29 +417,33 @@ class PluginLoader:
         if is_file:
             return self.load_file(specifier, target_class=target_class)
 
-        # Otherwise treat as Python module or dot-path
         if target_class:
             return self.load_module(specifier, target_class=target_class)
 
-        # Dot-path without colon: could be module or module.ClassName
+        # A dotted target may be either a module or module.ClassName.
+        # Only fall back when the target module path itself was not found, and
+        # propagate the fallback error instead of swallowing it.
         try:
             return self.load_module(specifier)
-        except PluginLoadError:
-            if "." in specifier:
+        except PluginLoadError as exc:
+            if (
+                "." in specifier
+                and isinstance(exc.__cause__, ModuleNotFoundError)
+                and exc.__cause__.name == specifier
+            ):
                 mod_part, cls_part = specifier.rsplit(".", 1)
-                try:
-                    return self.load_module(mod_part, target_class=cls_part)
-                except Exception:
-                    pass
+                return self.load_module(mod_part, target_class=cls_part)
             raise
 
     def load_all(self, targets: Sequence[str]) -> list[str]:
         """Load and register all specified targets, returning registered contract type names."""
         registered_types: list[str] = []
+
         for target in targets:
             classes = self.load_target(target)
             for cls in classes:
                 c_type = self._derive_contract_type(cls)
                 if c_type not in registered_types:
                     registered_types.append(c_type)
+
         return registered_types

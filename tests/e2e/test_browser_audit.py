@@ -2115,3 +2115,193 @@ unmatched_ignore_severity = "info"
             assert page_errors == []
         finally:
             context.close()
+
+    def test_contract_builder_ownership_colons_and_field_clearing(
+        self, tmp_path: Path, browser: Browser
+    ) -> None:
+        """Verify #253: colon-containing ownership_map, cleared optional/plugin fields, and legacy alias removal."""
+        import sys
+
+        if sys.version_info >= (3, 11):
+            import tomllib
+        else:
+            import tomli as tomllib
+
+        pkg = tmp_path / "demo_pkg"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (pkg / "b.py").write_text("VALUE = 2\n", encoding="utf-8")
+        cfg_file = tmp_path / "buttress.toml"
+        cfg_file.write_text(
+            """source_roots = ["."]
+project_packages = ["demo_pkg"]
+
+[[contracts]]
+name = "NamingRule"
+type = "custom"
+capability = "naming_convention"
+module_pattern = "demo_pkg.*"
+required_prefix = "svc_"
+required_suffix = "_api"
+regex_pattern = "^svc_.*_api$"
+
+[[contracts]]
+name = "LegacyForbidden"
+type = "custom"
+capability = "forbidden_dependencies"
+source_pattern = "demo_pkg.a"
+forbidden_pattern = "demo_pkg.b"
+
+[[contracts]]
+name = "LegacyAllowed"
+type = "custom"
+capability = "allowed_dependencies"
+source_pattern = "demo_pkg.a"
+allowed_targets = ["demo_pkg.b"]
+
+[[contracts]]
+name = "LegacyMaxDep"
+type = "custom"
+capability = "max_dependency_limit"
+module_patterns = ["demo_pkg.*"]
+metric = "efferent"
+max_count = 5
+""",
+            encoding="utf-8",
+        )
+
+        project = Project.open(tmp_path)
+        server = ButtressServer(project, host="127.0.0.1", port=0)
+        url = server.start_background()
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        def contracts_by_name() -> dict[str, dict[str, object]]:
+            raw = tomllib.loads(cfg_file.read_text(encoding="utf-8"))
+            return {c["name"]: c for c in raw.get("contracts", [])}
+
+        try:
+            page.goto(f"{url}#contracts", wait_until="networkidle")
+
+            # 1. ownership_map values containing colons round-trip intact across reload and re-edit
+            page.click("#btn-toggle-new-contract")
+            page.wait_for_selector("#new-contract-panel", state="visible")
+            page.fill("#contract-name", "OwnershipColons")
+            page.select_option("#contract-type", "custom")
+            page.select_option("#rule-custom-capability", "module_ownership")
+            page.fill("#custom-ownership-map", "demo_pkg.a*: team:payments:core\n: ignored_empty_key")
+            with page.expect_response("**/api/v1/contracts") as create_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert create_resp.value.status in (200, 201)
+            expect(page.locator("#new-contract-panel")).to_be_hidden()
+            assert contracts_by_name()["OwnershipColons"]["ownership_map"] == {
+                "demo_pkg.a*": "team:payments:core"
+            }
+
+            page.reload(wait_until="networkidle")
+            page.locator(".btn-edit-c[data-name='OwnershipColons']").click()
+            expect(page.locator("#custom-ownership-map")).to_have_value("demo_pkg.a*: team:payments:core")
+            with page.expect_response("**/api/v1/contracts/OwnershipColons") as resave_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert resave_resp.value.status == 200
+            assert contracts_by_name()["OwnershipColons"]["ownership_map"] == {
+                "demo_pkg.a*": "team:payments:core"
+            }
+
+            # 2. Clearing optional naming_convention fields deletes them from TOML
+            page.locator(".btn-edit-c[data-name='NamingRule']").click()
+            page.fill("#custom-prefix", "")
+            page.fill("#custom-regex", "")
+            with page.expect_response("**/api/v1/contracts/NamingRule") as naming_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert naming_resp.value.status == 200
+            saved_naming = contracts_by_name()["NamingRule"]
+            assert "required_prefix" not in saved_naming
+            assert "regex_pattern" not in saved_naming
+            assert saved_naming["required_suffix"] == "_api"
+
+            # 3. Editing legacy alias contracts removes superseded keys instead of duplicating them
+            for cname, expected_present, expected_absent in (
+                ("LegacyForbidden", ("source_modules", "forbidden_modules"), ("source_pattern", "forbidden_pattern")),
+                ("LegacyAllowed", ("source_modules", "allowed_targets"), ("source_pattern",)),
+                ("LegacyMaxDep", ("module_pattern",), ("module_patterns",)),
+            ):
+                page.locator(f".btn-edit-c[data-name='{cname}']").click()
+                with page.expect_response(f"**/api/v1/contracts/{cname}") as leg_resp:
+                    page.click("#create-contract-form button[type='submit']")
+                assert leg_resp.value.status == 200
+                saved = contracts_by_name()[cname]
+                for key in expected_present:
+                    assert key in saved, f"Expected {key} in {cname}: {saved}"
+                for key in expected_absent:
+                    assert key not in saved, f"Legacy key {key} should be removed from {cname}: {saved}"
+
+            # 4. Clearing an optional generic plugin contract field removes it from the PUT payload
+            plugin_put_payloads: list[dict[str, object]] = []
+            page.route(
+                "**/api/v1/contracts/types",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "types": [
+                            {
+                                "contract_type": "mock_plugin",
+                                "class_name": "MockPlugin",
+                                "description": "Mock plugin contract",
+                                "is_builtin": False,
+                                "required_fields": ["target"],
+                                "optional_fields": ["note"],
+                            }
+                        ]
+                    },
+                ),
+            )
+            page.route(
+                "**/api/v1/contracts",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "config_file": "buttress.toml",
+                        "contracts": [
+                            {
+                                "name": "MockPluginRule",
+                                "type": "mock_plugin",
+                                "severity": "error",
+                                "target": "demo_pkg",
+                                "note": "remove me",
+                            }
+                        ],
+                    },
+                )
+                if route.request.method == "GET"
+                else route.continue_(),
+            )
+            page.route(
+                "**/api/v1/contracts/MockPluginRule",
+                lambda route: (
+                    plugin_put_payloads.append(json.loads(route.request.post_data or "{}")),
+                    route.fulfill(status=200, json={"status": "updated"}),
+                )[1],
+            )
+            page.reload(wait_until="networkidle")
+            page.locator(".btn-edit-c[data-name='MockPluginRule']").click()
+            note_input = page.locator(".custom-field-input[data-field='note']")
+            expect(note_input).to_have_value("remove me")
+            note_input.fill("")
+            with page.expect_response("**/api/v1/contracts/MockPluginRule") as plugin_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert plugin_resp.value.status == 200
+            assert len(plugin_put_payloads) == 1
+            assert plugin_put_payloads[0]["target"] == "demo_pkg"
+            assert "note" not in plugin_put_payloads[0]
+
+            assert console_errors == []
+            assert page_errors == []
+        finally:
+            context.close()
+            server.stop()

@@ -36,5 +36,5 @@ def synchronize_dependencies(
         cfg,
     )
 
-    return sync_service.apply_sync(cfg_file, proposals, dry_run=dry_run)
+    return sync_service.apply_sync(cfg_file, proposals, dry_run=dry_run, project_root=root_path)
 

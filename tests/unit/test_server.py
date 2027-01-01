@@ -270,6 +270,7 @@ const renderInspector = new Function(
             assert "package_instability" in data
             assert "cycle_density" in data
             assert data["cycle_density"] == 0.0
+
     def test_api_get_health_ignores_internal_dependencies(
         self, tmp_path: Path
     ) -> None:
@@ -1135,6 +1136,112 @@ class TestServerBinding:
         finally:
             server_v6.stop()
             server_v4.stop()
+
+
+def test_remediation_api_scope_filter_validation_and_exact_file_apply(tmp_path: Path) -> None:
+    """Integration test against a real Project for #252 scope filter validation and exact paths."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "__init__.py").write_text("", encoding="utf-8")
+    (pkg / "forbidden.py").write_text("VALUE = 1\n", encoding="utf-8")
+    file_a = pkg / "a.py"
+    file_beta = pkg / "beta.py"
+    file_a.write_text("import pkg.forbidden\n", encoding="utf-8")
+    file_beta.write_text("import pkg.forbidden\n", encoding="utf-8")
+    (tmp_path / "buttress.toml").write_text(
+        """source_roots = ["."]
+project_packages = ["pkg"]
+
+[[contracts]]
+name = "NoForbidden"
+type = "forbidden"
+source_modules = ["pkg.a", "pkg.beta"]
+forbidden_modules = ["pkg.forbidden"]
+""",
+        encoding="utf-8",
+    )
+
+    project = Project.open(tmp_path)
+    server = ButtressServer(project=project, host="127.0.0.1", port=0)
+    base_url = server.start_background()
+    try:
+        # Missing or whitespace-only required filters return 400 on GET /plan
+        for query in (
+            "scope=file",
+            "scope=file&file=%20%20",
+            "scope=contract",
+            "scope=contract&contract=%20%20",
+        ):
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(f"{base_url}api/v1/remediations/plan?{query}")
+            assert exc.value.code == 400, f"Expected 400 for {query}"
+
+        # Padded exact file path matches only pkg/a.py (not pkg/beta.py)
+        plan_url = f"{base_url}api/v1/remediations/plan?scope=file&file=%20%20pkg/a.py%20%20"
+        with urllib.request.urlopen(plan_url) as resp:
+            assert resp.status == 200
+            plan_data = json.loads(resp.read().decode("utf-8"))
+        assert [p["file_path"] for p in plan_data["proposals"]] == ["pkg/a.py"]
+
+        # GET /plan with rule filter excludes non-matching rule ids
+        no_match_url = f"{base_url}api/v1/remediations/plan?scope=project&rule=%20nonexistent_rule%20"
+        with urllib.request.urlopen(no_match_url) as resp:
+            assert resp.status == 200
+            assert json.loads(resp.read().decode("utf-8"))["proposals"] == []
+
+        # Missing/invalid required filters return 400 on POST /apply without editing files
+        for bad_payload in (
+            {"scope": "file"},
+            {"scope": "file", "file": "   "},
+            {"scope": "contract"},
+            {"scope": "contract", "contract": "   "},
+            {"scope": "project", "rule": "   "},
+            {"scope": "project", "rule": 123},
+        ):
+            req = urllib.request.Request(
+                f"{base_url}api/v1/remediations/apply",
+                data=json.dumps(bad_payload).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req)
+            assert exc.value.code == 400, f"Expected 400 for {bad_payload}"
+        assert "import pkg.forbidden" in file_a.read_text(encoding="utf-8")
+        assert "import pkg.forbidden" in file_beta.read_text(encoding="utf-8")
+
+        # Non-matching rule filter applies nothing
+        req_rule = urllib.request.Request(
+            f"{base_url}api/v1/remediations/apply",
+            data=json.dumps({"scope": "project", "rule": " nonexistent_rule "}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc_rule:
+            urllib.request.urlopen(req_rule)
+        assert exc_rule.value.code == 400
+        assert "import pkg.forbidden" in file_a.read_text(encoding="utf-8")
+        assert "import pkg.forbidden" in file_beta.read_text(encoding="utf-8")
+
+        # Padded exact file filter applies only to pkg/a.py and leaves pkg/beta.py untouched
+        req_apply = urllib.request.Request(
+            f"{base_url}api/v1/remediations/apply",
+            data=json.dumps(
+                {
+                    "scope": "file",
+                    "file": "  ./pkg/a.py  ",
+                    "rule": "  remove_unused_forbidden_import  ",
+                }
+            ).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req_apply) as resp:
+            assert resp.status == 200
+        assert "import pkg.forbidden" not in file_a.read_text(encoding="utf-8")
+        assert "import pkg.forbidden" in file_beta.read_text(encoding="utf-8")
+    finally:
+        server.stop()
 
 
 

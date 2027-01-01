@@ -263,6 +263,108 @@ class TestSyncService:
         content = config_file.read_text(encoding="utf-8")
         assert "myapp.services" in content
 
+    def test_apply_sync_skips_domain_toml_owned_modules(self, tmp_path: Path) -> None:
+        from buttress.configuration.loader import load_raw_toml
+
+        config_file = tmp_path / "buttress.toml"
+        config_file.write_text(
+            'source_roots = ["src"]\nproject_packages = ["app"]\n\n'
+            '[[modules]]\npath = "app.b"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+        domain_dir = tmp_path / "src" / "app"
+        domain_dir.mkdir(parents=True)
+        (domain_dir / "domain.toml").write_text(
+            '[[modules]]\npath = "app.a"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+
+        service = SyncService()
+        _, changed = service.apply_sync(
+            config_file,
+            {"app.a": ["app.b"], "app.b": []},
+            dry_run=False,
+        )
+        assert changed is False
+        raw = load_raw_toml(config_file)
+        assert [m["path"] for m in raw["modules"]] == ["app.b"]
+
+    def test_apply_sync_rejects_non_table_tool_and_buttress_sections(self, tmp_path: Path) -> None:
+        import pytest
+
+        from buttress.domain.exceptions import ConfigurationError
+
+        service = SyncService()
+        for content in ('tool = "oops"\n', '[tool]\nbuttress = "oops"\n'):
+            pyproject = tmp_path / "pyproject.toml"
+            pyproject.write_text(content, encoding="utf-8")
+            for dry_run in (True, False):
+                with pytest.raises(ConfigurationError, match="must be a TOML table"):
+                    service.apply_sync(pyproject, {"app.a": []}, dry_run=dry_run)
+
+    def test_apply_sync_uses_update_toml_transaction(self, tmp_path: Path, monkeypatch) -> None:
+        import buttress.application.sync_service as sync_mod
+
+        config_file = tmp_path / "buttress.toml"
+        config_file.write_text(
+            '[[modules]]\npath = "app.a"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+        calls: list[Path] = []
+        orig_tx = sync_mod.update_toml_transaction
+
+        def tracked_tx(path, modifier, **kwargs):
+            calls.append(path)
+            return orig_tx(path, modifier, **kwargs)
+
+        monkeypatch.setattr(sync_mod, "update_toml_transaction", tracked_tx)
+        service = SyncService()
+
+        service.apply_sync(config_file, {"app.a": ["app.b"]}, dry_run=True)
+        assert calls == []
+
+        _, changed = service.apply_sync(config_file, {"app.a": ["app.b"]}, dry_run=False)
+        assert changed is True
+        assert calls == [config_file]
+
+    def test_apply_sync_uses_explicit_project_root_for_nested_config(self, tmp_path: Path) -> None:
+        from buttress.configuration.loader import load_raw_toml
+
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        config_file = cfg_dir / "buttress.toml"
+        config_file.write_text(
+            'source_roots = ["../src"]\nproject_packages = ["app"]\n\n'
+            '[[modules]]\npath = "app.b"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+        domain_dir = tmp_path / "src" / "app"
+        domain_dir.mkdir(parents=True)
+        (domain_dir / "domain.toml").write_text(
+            '[[modules]]\npath = "app.a"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+
+        service = SyncService()
+        _, changed = service.apply_sync(
+            config_file,
+            {"app.a": ["app.b"], "app.b": []},
+            dry_run=False,
+            project_root=tmp_path,
+        )
+        assert changed is False
+        assert [m["path"] for m in load_raw_toml(config_file)["modules"]] == ["app.b"]
+
+    def test_apply_sync_unchanged_pyproject_stays_byte_for_byte(self, tmp_path: Path) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        original = '[project]\nname = "demo"\nversion = "0.1.0"\n'
+        pyproject.write_text(original, encoding="utf-8")
+
+        service = SyncService()
+        _, changed = service.apply_sync(pyproject, {}, dry_run=False)
+        assert changed is False
+        assert pyproject.read_text(encoding="utf-8") == original
+
 
 class TestReportService:
     def test_plain_text_formatting(self) -> None:

@@ -775,9 +775,13 @@ def register_api_routes(router: Router, project: Project) -> None:
                 scope = _parse_remediation_scope(req.query_param("scope", "project"))
             except ValueError as exc:
                 return error_response(str(exc), status_code=400, code="BAD_REQUEST")
-            file_filter = req.query_param("file")
-            contract_filter = req.query_param("contract")
-            rule_filter = req.query_param("rule")
+            file_filter = (req.query_param("file") or "").strip() or None
+            contract_filter = (req.query_param("contract") or "").strip() or None
+            rule_filter = (req.query_param("rule") or "").strip() or None
+            if scope == "file" and not file_filter:
+                return error_response("'file' is required when scope is 'file'.", status_code=400, code="BAD_REQUEST")
+            if scope == "contract" and not contract_filter:
+                return error_response("'contract' is required when scope is 'contract'.", status_code=400, code="BAD_REQUEST")
             include_stale = (req.query_param("include_stale", "false") or "false").lower() == "true"
 
             plan = project.evaluate_remediations(
@@ -840,11 +844,25 @@ def register_api_routes(router: Router, project: Project) -> None:
                 return error_response(str(exc), status_code=400, code="BAD_REQUEST")
 
             file_filter = body.get("file")
-            if file_filter is not None and (not isinstance(file_filter, str) or not file_filter.strip()):
-                return error_response("'file' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+            if file_filter is not None:
+                if not isinstance(file_filter, str) or not file_filter.strip():
+                    return error_response("'file' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                file_filter = file_filter.strip()
             contract_filter = body.get("contract")
-            if contract_filter is not None and (not isinstance(contract_filter, str) or not contract_filter.strip()):
-                return error_response("'contract' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+            if contract_filter is not None:
+                if not isinstance(contract_filter, str) or not contract_filter.strip():
+                    return error_response("'contract' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                contract_filter = contract_filter.strip()
+            rule_filter = body.get("rule")
+            if rule_filter is not None:
+                if not isinstance(rule_filter, str) or not rule_filter.strip():
+                    return error_response("'rule' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                rule_filter = rule_filter.strip()
+
+            if scope == "file" and not file_filter:
+                return error_response("'file' is required when scope is 'file'.", status_code=400, code="BAD_REQUEST")
+            if scope == "contract" and not contract_filter:
+                return error_response("'contract' is required when scope is 'contract'.", status_code=400, code="BAD_REQUEST")
 
             if finding_id and not safe_only:
                 # Apply single finding remediation
@@ -855,6 +873,7 @@ def register_api_routes(router: Router, project: Project) -> None:
                     scope=scope,
                     file_filter=file_filter,
                     contract_filter=contract_filter,
+                    rule_filter=rule_filter,
                     include_stale_suppressions=include_stale,
                 )
                 if safe_only:

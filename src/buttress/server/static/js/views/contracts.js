@@ -964,28 +964,37 @@ export async function renderContracts(container, { isStale, onCleanup }) {
         payload.forbidden_modules = (document.getElementById("custom-forbidden")?.value || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
         payload.allow_indirect = document.getElementById("custom-allow-indirect")?.checked ?? false;
         payload.as_packages = document.getElementById("custom-as-packages")?.checked ?? true;
+        delete payload.source_pattern;
+        delete payload.forbidden_pattern;
       } else if (cap === "allowed_dependencies") {
         payload.source_modules = (document.getElementById("custom-sources")?.value || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
         payload.allowed_targets = (document.getElementById("custom-allowed-targets")?.value || "").split(/[\n,]/).map((s) => s.trim()).filter(Boolean);
+        delete payload.source_pattern;
       } else if (cap === "max_dependency_limit") {
         payload.module_pattern = document.getElementById("custom-module-pattern")?.value.trim() || "*";
         payload.metric = document.getElementById("custom-metric")?.value || "efferent";
         payload.max_count = parseInt(document.getElementById("custom-max-count")?.value || "5", 10);
+        delete payload.module_patterns;
       } else if (cap === "naming_convention") {
         payload.module_pattern = document.getElementById("custom-module-pattern")?.value.trim() || "*";
         const p = document.getElementById("custom-prefix")?.value.trim();
         const s = document.getElementById("custom-suffix")?.value.trim();
         const r = document.getElementById("custom-regex")?.value.trim();
         if (p) payload.required_prefix = p;
+        else delete payload.required_prefix;
         if (s) payload.required_suffix = s;
+        else delete payload.required_suffix;
         if (r) payload.regex_pattern = r;
+        else delete payload.regex_pattern;
         payload.match_target = document.getElementById("custom-match-target")?.value || "leaf";
       } else if (cap === "module_ownership") {
         const mapObj = {};
         (document.getElementById("custom-ownership-map")?.value || "").split("\n").forEach((line) => {
-          if (line.includes(":")) {
-            const [k, v] = line.split(":", 2);
-            mapObj[k.trim()] = v.trim();
+          const idx = line.indexOf(":");
+          if (idx !== -1) {
+            const k = line.slice(0, idx).trim();
+            const v = line.slice(idx + 1).trim();
+            if (k) mapObj[k] = v;
           }
         });
         payload.ownership_map = mapObj;
@@ -1020,7 +1029,11 @@ export async function renderContracts(container, { isStale, onCleanup }) {
       document.querySelectorAll(".custom-field-input").forEach((inp) => {
         const field = inp.getAttribute("data-field");
         const rawVal = inp.value.trim();
-        if (!field || rawVal === "") return;
+        if (!field) return;
+        if (rawVal === "") {
+          delete payload[field];
+          return;
+        }
         if (rawVal.startsWith("[") || rawVal.startsWith("{")) {
           try {
             payload[field] = JSON.parse(rawVal);

@@ -157,7 +157,12 @@ def sync_cmd(
             accepted_proposals[mod_path] = sorted(list(set(approved_deps)))
 
         # Save accepted proposals (previewed only when --dry-run is set)
-        _, changed = sync_service.apply_sync(config_file, accepted_proposals, dry_run=dry_run)
+        _, changed = sync_service.apply_sync(
+            config_file,
+            accepted_proposals,
+            dry_run=dry_run,
+            project_root=ctx.project_root,
+        )
         if changed and dry_run:
             console.print("\n[yellow]No configuration changes were applied (dry run).[/yellow]\n")
         elif changed:
@@ -192,7 +197,12 @@ def sync_cmd(
     should_write = apply and not dry_run
 
     if should_write:
-        _, changed = sync_service.apply_sync(config_file, filtered_proposals, dry_run=False)
+        _, changed = sync_service.apply_sync(
+            config_file,
+            filtered_proposals,
+            dry_run=False,
+            project_root=ctx.project_root,
+        )
         if changed:
             console.print(f"\n[bold green]✓ Successfully updated {config_file.name} with synchronized dependencies.[/bold green]\n")
         else:

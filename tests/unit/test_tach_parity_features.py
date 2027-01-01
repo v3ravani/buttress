@@ -151,6 +151,32 @@ depends_on = []
         assert "Successfully applied approved dependencies" in res_write.output
         assert load_raw_toml(config_file)["modules"][0] == {"path": "pkg.a", "depends_on": ["pkg.b"]}
 
+    def test_sync_preserves_domain_toml_ownership_and_reloads(self, tmp_path: Path) -> None:
+        from buttress.api.project import Project
+
+        repo = tmp_path / "repo"
+        app_dir = repo / "src" / "app"
+        app_dir.mkdir(parents=True)
+        (app_dir / "__init__.py").write_text("", encoding="utf-8")
+        (app_dir / "a.py").write_text("", encoding="utf-8")
+        (app_dir / "domain.toml").write_text(
+            '[[modules]]\npath = "app.a"\ndepends_on = []\n',
+            encoding="utf-8",
+        )
+        root_cfg = repo / "buttress.toml"
+        root_cfg.write_text(
+            'source_roots = ["src"]\nproject_packages = ["app"]\n',
+            encoding="utf-8",
+        )
+
+        proposals, changed = Project.open(repo).sync(dry_run=False)
+        assert "app.a" in proposals
+        assert changed is False
+        assert "modules" not in load_raw_toml(root_cfg)
+        # Reloading must succeed without ConflictingConfigurationError
+        reloaded = Project.open(repo)
+        assert [m.path for m in reloaded.config.modules] == ["app.a"]
+
 
 class TestPublicInterfaceDiagnostics:
     """Validate public interface enforcement and private symbol diagnostics in ModulePolicyContract."""
