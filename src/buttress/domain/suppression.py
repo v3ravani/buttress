@@ -42,8 +42,12 @@ class Suppression:
         try:
             exp_date = date.fromisoformat(self.expires)
             return today > exp_date
-        except ValueError:
-            return False
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid suppression expiration date {self.expires!r}: "
+                "expected ISO date YYYY-MM-DD"
+            ) from exc
+
 
     def matches(self, finding: Finding) -> bool:
         """Check if this suppression applies to the given finding."""
