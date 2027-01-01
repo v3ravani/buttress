@@ -557,6 +557,18 @@ class TestImportResolver:
     @pytest.mark.parametrize(
         ("source", "call", "expected"),
         [
+            ("pkg.loader", '__import__(".sub")', "<dynamic>"),
+            ("pkg.loader", '__import__(".sub", level=0)', "<dynamic>"),
+            ("pkg.loader", '__import__("sub", level=0)', "sub"),
+            ("pkg.loader", '__import__("sub", level=1)', "pkg.sub"),
+            ("pkg.inner.loader", 'builtins.__import__("sub", {}, {}, (), 2)', "pkg.sub"),
+            ("pkg.loader", '__import__("sub", level=depth)', "<dynamic>"),
+            ("pkg.loader", '__import__("sub", level=True)', "<dynamic>"),
+            ("pkg.loader", '__import__("sub", **kwargs)', "<dynamic>"),
+            ("pkg.loader", '__import__("sub", *args)', "<dynamic>"),
+            ("pkg.loader", '__import__("sub", level=10_000_000)', "<dynamic>"),
+            ("pkg.loader", 'importlib.import_module(".sub")', "<dynamic>"),
+            ("pkg.loader", 'importlib.import_module(".sub", "other")', "other.sub"),
             ("script", 'importlib.import_module(".helper", "mypkg")', "mypkg.helper"),
             ("script", 'importlib.import_module(".helper", package="mypkg")', "mypkg.helper"),
             ("caller.nested", 'import_module(name="..helper", package="mypkg.sub")', "mypkg.helper"),

@@ -316,6 +316,23 @@ class Project:
         replace_name: Optional[str] = None,
     ) -> None:
         """Validate and atomically add or update an individual contract without lost updates."""
+        self._upsert_contract(contract, replace_name=replace_name, require_existing=False)
+
+    def update_contract(
+        self,
+        contract_name: str,
+        contract: dict[str, Any],
+    ) -> bool:
+        """Atomically update an existing contract by name, returning False if it does not exist."""
+        return self._upsert_contract(contract, replace_name=contract_name, require_existing=True)
+
+    def _upsert_contract(
+        self,
+        contract: dict[str, Any],
+        *,
+        replace_name: Optional[str] = None,
+        require_existing: bool = False,
+    ) -> bool:
         from buttress.configuration.validator import validate_configuration_semantics
         from buttress.utils.atomic_write import update_toml_transaction
 
@@ -334,6 +351,8 @@ class Project:
 
         with self._lock:
             cfg_file = self.config_path or (self.root / "buttress.toml")
+            if require_existing and not cfg_file.is_file():
+                return False
             candidate_contract = dict(contract)
             candidate_cfg = ButtressConfig(
                 contracts=[candidate_contract],
@@ -355,33 +374,73 @@ class Project:
                 cfg_file.parent.mkdir(parents=True, exist_ok=True)
                 cfg_file.write_text("", encoding="utf-8")
 
+            updated = [False]
+
             def _modify(raw: dict[str, Any]) -> None:
                 is_pyproject = cfg_file.name == "pyproject.toml"
-
                 target_dict = raw
 
                 if is_pyproject:
-                    tool_section = raw.setdefault("tool", {})
+                    tool_section = raw.get("tool") if require_existing else raw.setdefault("tool", {})
+                    if tool_section is None and require_existing:
+                        return
                     if not isinstance(tool_section, dict):
                         raise ConfigurationError(
                             f"[tool] in '{cfg_file}' must be a TOML table.",
                             resource=str(cfg_file),
                         )
 
-                    target_dict = tool_section.setdefault("buttress", {})
-                    if not isinstance(target_dict, dict):
+                    buttress_section = (
+                        tool_section.get("buttress")
+                        if require_existing
+                        else tool_section.setdefault("buttress", {})
+                    )
+                    if buttress_section is None and require_existing:
+                        return
+                    if not isinstance(buttress_section, dict):
                         raise ConfigurationError(
                             f"[tool.buttress] in '{cfg_file}' must be a TOML table.",
                             resource=str(cfg_file),
                         )
-                if self._profile:
-                    from buttress.configuration.loader import _load_merged_toml_dict
+                    target_dict = buttress_section
 
-                    merged_data = _load_merged_toml_dict(
-                        cfg_file.resolve(),
-                        set(),
-                        raw_override=raw,
-                    )
+                contracts_raw = (
+                    target_dict.get("contracts", [])
+                    if require_existing
+                    else target_dict.setdefault("contracts", [])
+                )
+                contracts_list = self._normalize_contracts_raw(contracts_raw)
+
+                merged_data: Optional[dict[str, Any]] = None
+                if require_existing:
+                    existing_names = {
+                        c["name"] for c in contracts_list if isinstance(c.get("name"), str)
+                    }
+                    if old_key not in existing_names and target_dict.get("includes"):
+                        from buttress.configuration.loader import _load_merged_toml_dict
+
+                        merged_data = _load_merged_toml_dict(
+                            cfg_file.resolve(),
+                            set(),
+                            raw_override=raw,
+                        )
+                        existing_names |= {
+                            c["name"]
+                            for c in self._normalize_contracts_raw(merged_data.get("contracts", []))
+                            if isinstance(c.get("name"), str)
+                        }
+                    if old_key not in existing_names:
+                        return
+
+                if self._profile:
+                    if merged_data is None:
+                        from buttress.configuration.loader import _load_merged_toml_dict
+
+                        merged_data = _load_merged_toml_dict(
+                            cfg_file.resolve(),
+                            set(),
+                            raw_override=raw,
+                        )
                     profiles = merged_data.get("profiles", {})
                     profile_override = profiles.get(self._profile) if isinstance(profiles, dict) else None
                     if isinstance(profile_override, dict):
@@ -398,23 +457,24 @@ class Project:
                                 resource=str(cfg_file),
                             )
 
-                contracts_raw = target_dict.setdefault("contracts", [])
-                contracts_list = self._normalize_contracts_raw(contracts_raw)
-
                 new_list = [
                     c for c in contracts_list
                     if c.get("name") not in (contract_name, old_key)
                 ]
                 new_list.append(dict(contract))
                 target_dict["contracts"] = new_list
+                updated[0] = True
 
-            update_toml_transaction(cfg_file, _modify)
+            update_toml_transaction(cfg_file, _modify, skip_if_unchanged=require_existing)
+            if not updated[0]:
+                return False
             reload_ctx = ApplicationContext(project_root=self.root, config_path=cfg_file)
             reloaded_cfg, resolved_cfg_path = resolve_project_configuration(
                 reload_ctx,
                 profile=self._profile,
             )
             self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
+            return True
 
     def delete_contract(self, contract_name: str) -> bool:
         """Remove a contract by name atomically across processes without lost updates."""

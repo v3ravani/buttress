@@ -39,7 +39,7 @@ Validated root Pydantic v2 configuration schema (`extra="ignore"`):
 - **Baselines:** `baseline_file: Optional[str]`, `baseline: Optional[dict[str, Any]]`.
 
 ### `ModuleConfig` & `WorkspaceConfig`
-- **`ModuleConfig`:** `path`, `depends_on`, `cannot_depend_on`, `visibility`, `interface`, `strict`, `domain`, `deprecated_dependencies`.
+- **`ModuleConfig`:** `path`, `depends_on`, `cannot_depend_on`, `visibility`, `is_utility`, `is_unchecked`, `public_interface`, `exclusive_interface`, `domain`, `deprecated_dependencies`.
 - **`WorkspaceConfig`:** `name`, `path`, `packages`, `source_roots`.
 
 ## 3. Graph & Source Entities (`src/buttress/domain/module.py`, `graph.py`, `import_statement.py`)
@@ -52,14 +52,14 @@ Validated root Pydantic v2 configuration schema (`extra="ignore"`):
 ## 4. Findings, Suppressions & Baselines (`finding.py`, `suppression.py`, `baseline.py`)
 
 - **`Finding`:** Deterministic compliance violation containing:
-  - `id`: Stable SHA-256 fingerprint generated from rule name, importer, imported target, and normalized location.
-  - `rule_name`, `contract_type`, `severity` (`error`, `warning`, `info`), `message`, `import_chain`, `is_suppressed`, `suppression_reason`, and structured `details` dict.
+  - `id` identifies the finding. A separate `fingerprint` field stores the stable SHA-256 value used for baseline comparisons.
+  - `rule_name`, `contract_type`, `severity` (`error`, `warning`, `info`, `hint`), `message`, `location`, `import_chain`, `guidance`, `rationale`, `team_owner`, and structured `details` dict.
 - **`InlineSuppression`:** Parsed `# buttress: ignore[Rule]` comment anchored by file path and line number.
-- **`Baseline` & `BaselineComparisonResult`:** Serialized JSON state in `buttress.baseline.json` classifying findings across runs into `new_violations`, `existing_violations`, and `resolved_violations`.
+- **`Baseline` & `BaselineComparisonResult`:** Serialized JSON state in `buttress.baseline.json` classifying findings across runs into `new_findings`, `retained_findings`, and `resolved_entries`.
 
 ## 5. Remediation Transaction Entities (`src/buttress/remediation/models.py`)
 
-- **`FileEdit`:** Contiguous replacement specification (`start_line`, `end_line`, `original_code`, `replacement_code`).
-- **`RemediationProposal`:** Candidate fix linking `finding_id` and `rule_id` with `fixability` (`automatic`, `requires_input`, `manual_only`, `blocked`), `safety` (`safe`, `review_recommended`, `destructive`), unified `DiffResult`, `source_hash_before`, and `blocked_reason`.
+- **`FileEdit`:** Contiguous replacement specification (`file_path`, `start_line`, `start_col`, `end_line`, `end_col`, `replacement`, `original_text`).
+- **`RemediationProposal`:** Candidate fix linking `finding_id` and `rule_id` with `fixability` (`automatic`, `requires_input`, `manual`, `blocked`), `safety` (`safe`, `potential_side_effects`, `potential_behavioral_change`, `requires_attention`), `RemediationDiff`, `source_hash_before`, and `blocked_reason`.
 - **`VerificationResult`:** Post-apply re-check outcome (`status`, `passed`, `target_violations_resolved`, `target_violations_remaining`, `new_violations`, `message`).
 - **`TransactionRecord`:** Durable entry in `.buttress/remediation_history.json` storing `tx_id`, `timestamp`, `scope`, `applied_proposals`, `modified_files`, `file_hashes_before`, `file_hashes_after`, `backup_path`, `rolled_back`, and `verification`.

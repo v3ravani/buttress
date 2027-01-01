@@ -85,6 +85,39 @@ class TestModuleId:
         assert not mod.matches_pattern("myapp.domain.*")
         assert not mod.matches_pattern("other.**")
 
+    @pytest.mark.parametrize(
+        ("module_name", "pattern", "expected"),
+        [
+            ("app.a.b.c", "app.a.*", False),
+            ("app.a.b", "app.a.*", True),
+            ("app.c", "app.**.c", True),
+            ("app.x.c", "app.**.c", True),
+            ("app.x.y.c", "app.**.c", True),
+            ("app.domain", "app.domain.**", True),
+            ("app.domain.sub", "app.domain.**", True),
+            ("app.domain_other", "app.domain.**", False),
+            ("app.a.b.c", "app.*.**.c", True),
+            ("app.a.c", "app.*.**.c", True),
+            ("app.c", "app.*.**.c", False),
+            ("c", "**.c", True),
+            ("app.c", "**.c", True),
+            ("app.x.c", "**.c", True),
+            ("xc", "**.c", False),
+            ("app.xc", "**.c", False),
+            ("app.c", "app.**.**.c", True),
+            ("app.x.y.c", "app.**.**.c", True),
+            ("app", "app.**.**", True),
+            ("app.sub1.mod", "app.sub*.mod", True),
+            ("app.sub.a.mod", "app.sub*.mod", False),
+            ("app.a", "app.a.*", False),
+            ("MyApp.Domain.Models", "myapp.domain.*", False),
+        ],
+    )
+    def test_matches_pattern_unified_globs(
+        self, module_name: str, pattern: str, expected: bool
+    ) -> None:
+        assert ModuleId(module_name).matches_pattern(pattern) is expected
+
     def test_matches_pattern_is_case_sensitive(self) -> None:
         mod = ModuleId("MyApp.Domain.Models")
 

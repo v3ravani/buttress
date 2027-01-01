@@ -191,26 +191,38 @@ def extract_imported_symbol(
                 if alias.asname == target_symbol or alias.name == target_symbol:
                     return alias.asname or alias.name
 
-        # 2. Match target_module leaf
+        # 2. Match target_module leaf only when target_module points past node.module
+        #    (e.g. target_module='pkg.utils.bad_sym' on 'from pkg.utils import good_sym, bad_sym').
+        #    When target_module matches node.module itself, it is a module-level violation and must
+        #    not select an alias that happens to share the module's leaf name.
         if target_module:
             leaf = target_module.split(".")[-1]
-            for alias in node.names:
-                if alias.asname == leaf or alias.name == leaf:
-                    return alias.asname or alias.name
+            is_module_level_match = bool(
+                node.module
+                and (node.module == target_module or target_module.endswith("." + node.module))
+            )
+            if not is_module_level_match:
+                for alias in node.names:
+                    if alias.asname == leaf or alias.name == leaf:
+                        return alias.asname or alias.name
 
-        # 3. Match symbol name quoted in violation message
+        # 3. Match symbol name quoted in violation message (standalone or qualified under node.module)
         if message:
             for alias in node.names:
                 sym = alias.asname or alias.name
-                if f"'{sym}'" in message or f"'{alias.name}'" in message:
+                candidates_in_msg = [f"'{sym}'", f"'{alias.name}'"]
+                if node.module:
+                    candidates_in_msg.extend(
+                        [f"'{node.module}.{sym}'", f"'{node.module}.{alias.name}'"]
+                    )
+                if any(token in message for token in candidates_in_msg):
                     return sym
 
         # 4. Single imported symbol
         if len(node.names) == 1:
             return node.names[0].asname or node.names[0].name
 
-        # 5. Multiple symbols: return first
-        for alias in node.names:
-            return alias.asname or alias.name
+        # 5. Multiple symbols without a specific target: do not guess the first alias
+        return None
 
     return None

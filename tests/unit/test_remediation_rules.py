@@ -1434,3 +1434,322 @@ def test_lazy_import_wrapper_rejects_variadic_annotations(
             proposal = rule.evaluate(finding, mock_context)
             assert proposal.fixability == FixabilityStatus.MANUAL
             assert not proposal.edits
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pkg import helper\n\ndef f(helper):\n    return helper + 1\n",
+        "from pkg import helper\n\ndef f(*helper):\n    return helper[0]\n",
+        "from pkg import helper\n\ndef f(**helper):\n    return helper['x']\n",
+        "from pkg import helper\n\ndef f():\n    helper = 2\n    return helper\n",
+        "from pkg import helper\n\ndef f():\n    from other import helper\n    return helper\n",
+        "from pkg import helper\n\ndef f():\n    try:\n        pass\n    except Exception as helper:\n        return helper\n",
+    ],
+)
+def test_lazy_import_wrapper_skips_shadowed_references(tmp_path: Path, mock_context, source: str):
+    """A reference bound by a parameter or a local name is not a use of the top-level import."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(source, encoding="utf-8")
+
+    finding = Finding(
+        id="f_shadow",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
+
+
+def test_lazy_import_wrapper_shadowing_does_not_hide_a_real_use(tmp_path: Path, mock_context):
+    """An outer parameter shadowing the name also shadows it inside a nested function."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f(helper):\n"
+        "    def inner():\n"
+        "        return helper\n"
+        "    return inner\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_nested_shadow",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+
+
+def test_lazy_import_wrapper_still_fixes_a_genuine_nested_use(tmp_path: Path, mock_context):
+    """Without shadowing, a use inside a nested function is still deferred automatically."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f():\n"
+        "    def inner():\n"
+        "        return helper()\n"
+        "    return inner\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_nested_real",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert rule.can_remediate(finding, mock_context)
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.AUTOMATIC
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from pkg import helper\n\ndef f(items):\n    return list(map(lambda helper: helper + 1, items))\n",
+        "from pkg import helper\n\ndef f(items):\n    return [helper.name for helper in items]\n",
+        "from pkg import helper\n\ndef f(val):\n    match val:\n        case helper:\n            return helper\n",
+        "from pkg import helper\n\ndef f():\n    global helper\n    helper = helper + 1\n",
+        "from pkg import helper\n\ndef f(helper):\n    def inner():\n        global helper\n        return helper\n    return inner\n",
+        "from pkg import helper\n\ndef f():\n    helper = 1\n    def inner():\n        nonlocal helper\n        return helper\n    return inner\n",
+    ],
+)
+def test_lazy_import_wrapper_scope_edge_cases_do_not_autofix(
+    tmp_path: Path, mock_context, source: str
+) -> None:
+    """Lambda/comprehension/match bindings shadow locally; global declarations stay manual."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(source, encoding="utf-8")
+
+    finding = Finding(
+        id="f_scope_edge",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
+
+
+def test_lazy_import_wrapper_comprehension_target_does_not_hide_outer_use(
+    tmp_path: Path, mock_context
+) -> None:
+    """A comprehension loop variable must not shadow a genuine top-level import use in the function."""
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(
+        "from pkg import helper\n\n"
+        "def f(items):\n"
+        "    names = [helper.name for helper in items]\n"
+        "    return helper(names)\n",
+        encoding="utf-8",
+    )
+
+    finding = Finding(
+        id="f_comp_real",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.AUTOMATIC
+
+
+def test_module_level_multi_symbol_import_does_not_partially_remediate(
+    tmp_path: Path, mock_context
+) -> None:
+    file_unused_used = tmp_path / "a.py"
+    file_unused_used.write_text(
+        "from pkg.bad import Unused, Used\nprint(Used())\n",
+        encoding="utf-8",
+    )
+    f_remove = Finding(
+        id="ms_remove",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg.bad"),
+    )
+    remove_rule = RemoveUnusedForbiddenImportRule()
+    assert remove_rule.can_remediate(f_remove, mock_context) is False
+    remove_prop = remove_rule.evaluate(f_remove, mock_context)
+    assert remove_prop.fixability != FixabilityStatus.AUTOMATIC
+
+    file_tc_runtime = tmp_path / "b.py"
+    file_tc_runtime.write_text(
+        "from pkg.bad import TypeOnly, RuntimeVal\n"
+        "def fn(x: TypeOnly) -> int:\n"
+        "    return RuntimeVal()\n",
+        encoding="utf-8",
+    )
+    f_tc = Finding(
+        id="ms_tc",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("b.py"), line=1, column=0),
+        import_chain=("b", "pkg.bad"),
+    )
+    tc_rule = WrapTypeCheckingGuardRule()
+    assert tc_rule.can_remediate(f_tc, mock_context) is False
+    tc_prop = tc_rule.evaluate(f_tc, mock_context)
+    assert tc_prop.fixability != FixabilityStatus.AUTOMATIC
+
+    # Symbol sharing the forbidden module's leaf name must not trigger a partial edit
+    # on a module-level violation (neither via target_module leaf nor quoted '.bad').
+    file_same_leaf = tmp_path / "c.py"
+    file_same_leaf.write_text(
+        "from pkg.bad import bad, Used\nprint(Used())\n",
+        encoding="utf-8",
+    )
+    f_same_leaf = Finding(
+        id="ms_same_leaf",
+        rule_name="r",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of 'pkg.bad'",
+        location=SourceLocation(file_path=Path("c.py"), line=1, column=0),
+        import_chain=("c", "pkg.bad"),
+    )
+    assert remove_rule.can_remediate(f_same_leaf, mock_context) is False
+    same_leaf_prop = remove_rule.evaluate(f_same_leaf, mock_context)
+    assert same_leaf_prop.fixability == FixabilityStatus.MANUAL
+    assert not same_leaf_prop.edits
+
+
+def test_replace_with_public_facade_rejects_private_symbol_in_evaluate(tmp_path: Path, mock_context):
+    """The issue #249 reproduction: can_remediate says no, evaluate must not say automatic/safe."""
+    file_p = tmp_path / "a.py"
+    file_p.write_text("from pkg._internal import _secret\n", encoding="utf-8")
+
+    finding = Finding(
+        id="rf",
+        rule_name="public_api",
+        contract_type="public_interface",
+        severity=Severity.ERROR,
+        message="Unexposed",
+        guidance="Import from 'pkg.nonexistent' instead.",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg._internal"),
+    )
+
+    rule = ReplaceWithPublicFacadeRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert proposal.diff is None
+    assert "_secret" in proposal.explanation
+
+
+def test_replace_with_public_facade_verifies_the_symbol_on_disk(tmp_path: Path, mock_context):
+    """With a project root the replacement is verified: a facade missing the symbol is not automatic."""
+    file_p = tmp_path / "a.py"
+    file_p.write_text("from pkg._internal import helper\n", encoding="utf-8")
+    facade = tmp_path / "pkg"
+    facade.mkdir()
+    (facade / "__init__.py").write_text("", encoding="utf-8")
+    (facade / "public.py").write_text("other = 1\n", encoding="utf-8")
+
+    finding = Finding(
+        id="rf_symbol",
+        rule_name="public_api",
+        contract_type="public_interface",
+        severity=Severity.ERROR,
+        message="Unexposed",
+        guidance="Import from 'pkg.public' instead.",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg._internal"),
+    )
+
+    rule = ReplaceWithPublicFacadeRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability != FixabilityStatus.AUTOMATIC
+    assert "helper" in (proposal.explanation or "")
+
+
+def test_replace_with_public_facade_verifies_all_multi_import_symbols(tmp_path: Path, mock_context):
+    """Multi-symbol imports must also block when any symbol is missing from the facade on disk."""
+    file_p = tmp_path / "a.py"
+    file_p.write_text("from pkg._internal import good, missing\n", encoding="utf-8")
+    facade = tmp_path / "pkg"
+    facade.mkdir()
+    (facade / "__init__.py").write_text("", encoding="utf-8")
+    (facade / "public.py").write_text("good = 1\n", encoding="utf-8")
+
+    finding = Finding(
+        id="rf_multi_symbol",
+        rule_name="public_api",
+        contract_type="public_interface",
+        severity=Severity.ERROR,
+        message="Unexposed",
+        guidance="Import from 'pkg.public' instead.",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "pkg._internal"),
+    )
+
+    rule = ReplaceWithPublicFacadeRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.BLOCKED
+    assert "missing" in (proposal.explanation or "")
+
+
+def test_module_policy_deprecation_verifies_the_symbol_on_disk(tmp_path: Path, mock_context):
+    file_p = tmp_path / "a.py"
+    file_p.write_text("from old_pkg import thing\n", encoding="utf-8")
+    successor = tmp_path / "new_pkg"
+    successor.mkdir()
+    (successor / "__init__.py").write_text("other = 1\n", encoding="utf-8")
+
+    finding = Finding(
+        id="dep_symbol",
+        rule_name="TachModulePolicies",
+        contract_type="module_policy",
+        severity=Severity.WARNING,
+        message="Module 'old_pkg' is deprecated. Replace with 'new_pkg'.",
+        guidance="Migrate to 'new_pkg'.",
+        location=SourceLocation(file_path=Path("a.py"), line=1, column=0),
+        import_chain=("a", "old_pkg"),
+    )
+
+    rule = ModulePolicyDeprecationRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability != FixabilityStatus.AUTOMATIC
+    assert "thing" in (proposal.explanation or "")

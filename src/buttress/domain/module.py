@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import fnmatch
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
@@ -101,19 +100,31 @@ class ModuleId:
         return self.parent == other_id.parent and self != other_id
 
     def matches_pattern(self, pattern: str) -> bool:
-        """Match against standard glob or wildcard pattern (e.g. 'myapp.domain.*' or 'myapp.**')."""
-        if pattern == "*":
-            return True
-        if pattern == self.name:
+        """Match against segment-aware glob pattern (e.g. 'myapp.domain.*' or 'myapp.**')."""
+        if pattern in {"*", "**", self.name}:
             return True
 
-        # Support Tach '**' recursive glob and Import Linter '*' wildcards
-        if "**" in pattern:
-            # Convert '**' to match any subpackage sequence
-            regex_pattern = "^" + re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", r"[^.]+") + "$"
-            return bool(re.match(regex_pattern, self.name))
+        # Unify segment matching across all platforms (case-sensitive):
+        # '**' matches zero or more whole segments; other segments match one segment.
+        mod_parts = self.name.split(".")
+        pat_parts = pattern.split(".")
+        n_pat = len(pat_parts)
 
-        return fnmatch.fnmatchcase(self.name, pattern)
+        dp = [False] * (n_pat + 1)
+        dp[0] = True
+        for j in range(1, n_pat + 1):
+            dp[j] = dp[j - 1] and pat_parts[j - 1] == "**"
+
+        for mod_seg in mod_parts:
+            next_dp = [False] * (n_pat + 1)
+            for j in range(1, n_pat + 1):
+                pat_seg = pat_parts[j - 1]
+                if pat_seg == "**":
+                    next_dp[j] = next_dp[j - 1] or dp[j]
+                else:
+                    next_dp[j] = dp[j - 1] and fnmatch.fnmatchcase(mod_seg, pat_seg)
+            dp = next_dp
+        return dp[n_pat]
 
     def __str__(self) -> str:
         return self.name

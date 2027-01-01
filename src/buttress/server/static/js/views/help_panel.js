@@ -317,7 +317,7 @@ export async function renderHelpSection(host, { isStale }) {
             Buttress discovers standalone <code>buttress.toml</code> first, then <code>[tool.buttress]</code> in <code>pyproject.toml</code>:
           </p>
           <div class="mono text-strong" style="font-size:12px;">
-            1. CLI Options (--config, --root, --strict-analysis) &gt; 2. Environment Variables &gt; 3. Local Domain Configs &gt; 4. Project Root Config &gt; 5. Defaults
+            1. CLI options &gt; 2. BUTTRESS_* environment variables &gt; 3. Selected profile &gt; 4. Project configuration merged over includes &gt; 5. Built-in defaults
           </div>
         </div>
 

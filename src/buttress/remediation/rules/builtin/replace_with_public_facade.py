@@ -63,6 +63,29 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                     return False
         return True
 
+    def _unsafe_symbol_reason(self, finding: Finding, source: str, suggested: str, context: Any) -> Optional[str]:
+        """Return why the rewrite would import a private or unexported symbol, or None when it is safe."""
+        if not finding.location:
+            return None
+        try:
+            tree = ast.parse(source)
+        except SyntaxError:
+            return None
+        node = SourceCodeTransformer.find_import_node_at_line(tree, finding.location.line)
+        if not isinstance(node, ast.ImportFrom):
+            return None
+        for alias in node.names:
+            if alias.name.startswith("_"):
+                return (
+                    f"'{alias.name}' is private; importing it from '{suggested}' is not a safe automatic rewrite."
+                )
+            if not self._facade_exports_symbol(suggested, alias.name, context):
+                return (
+                    f"'{suggested}' does not declare '{alias.name}' as part of its public interface, "
+                    "so this rewrite needs a human decision."
+                )
+        return None
+
     def can_remediate(self, finding: Finding, context: Any = None) -> bool:
         if not finding.location or not finding.location.file_path:
             return False
@@ -70,18 +93,24 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
         if not suggested or suggested == finding.target_module:
             return False
 
-        # Avoid rewriting imports to private/unexported symbols on the facade package
+        # Avoid rewriting imports to private, unexported, or missing facade symbols
         full_path, source = self._get_file_and_source(finding, context)
         if full_path and source:
             try:
-                tree = ast.parse(source)
-                node = SourceCodeTransformer.find_import_node_at_line(tree, finding.location.line)
-                if isinstance(node, ast.ImportFrom):
-                    for alias in node.names:
-                        if alias.name.startswith("_") or not self._facade_exports_symbol(suggested, alias.name, context):
-                            return False
+                ast.parse(source)
             except SyntaxError:
                 return False
+            if self._unsafe_symbol_reason(finding, source, suggested, context) is not None:
+                return False
+            verify_err = SourceCodeTransformer.verify_module_replacement_symbols(
+                source=source,
+                target_line=finding.location.line,
+                new_module=suggested,
+                project_root=getattr(context, "project_root", None),
+            )
+            if verify_err is not None:
+                return False
+
         return True
 
     def evaluate(self, finding: Finding, context: Any = None) -> RemediationProposal:
@@ -121,6 +150,35 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                 explanation="No public interface alternative could be automatically deduced.",
             )
 
+        unsafe_reason = self._unsafe_symbol_reason(finding, source, suggested, context)
+        if unsafe_reason:
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.MANUAL,
+                explanation=unsafe_reason,
+            )
+
+        project_root = getattr(context, "project_root", None)
+        verify_err = SourceCodeTransformer.verify_module_replacement_symbols(
+            source=source,
+            target_line=finding.location.line,
+            new_module=suggested,
+            project_root=project_root,
+        )
+        if verify_err is not None:
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.BLOCKED,
+                explanation=f"Could not rewrite module target: {verify_err}",
+                blocked_reason=verify_err,
+            )
+
         rel_path = finding.location.file_path
         try:
             mod_content, edits = SourceCodeTransformer.replace_module_target(
@@ -129,6 +187,7 @@ class ReplaceWithPublicFacadeRule(BaseRemediationRule):
                 target_line=finding.location.line,
                 old_module=finding.target_module,
                 new_module=suggested,
+                project_root=project_root,
             )
         except Exception as exc:
             return RemediationProposal(

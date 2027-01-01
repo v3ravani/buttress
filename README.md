@@ -94,7 +94,7 @@ buttress show      # Open the local Web UI (http://127.0.0.1:8765)
 
 ## Configuration
 
-Settings load across 5 precedence tiers (`CLI flags` > `BUTTRESS_*` env vars > `buttress.toml` > `[tool.buttress]` in `pyproject.toml` > defaults).
+From highest to lowest priority, settings come from CLI flags, `BUTTRESS_*` environment variables, the selected `[profiles.<name>]` profile, the project configuration merged over its includes, and built-in defaults.
 
 ```toml
 source_roots = ["src"]

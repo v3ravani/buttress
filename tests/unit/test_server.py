@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -405,18 +406,147 @@ const renderInspector = new Function(
             data = json.loads(exc.read().decode("utf-8"))
             assert data["error"]["code"] == "BAD_REQUEST"
 
-    def test_api_put_contract(self, running_server: tuple[ButtressServer, str]) -> None:
-        _, base_url = running_server
+    @pytest.fixture
+    def contract_url(self, tmp_path: Path) -> Iterator[str]:
+        (tmp_path / "buttress.toml").write_text('source_roots = ["."]\n', encoding="utf-8")
+        server = ButtressServer(project=Project.open(root=tmp_path), host="127.0.0.1", port=0)
+        base_url = server.start_background()
+        try:
+            yield f"{base_url}api/v1/contracts"
+        finally:
+            server.stop()
+
+    def test_api_put_contract_missing(self, contract_url: str, tmp_path: Path) -> None:
+        config = tmp_path / "buttress.toml"
+        before = config.read_bytes()
         payload = json.dumps({
+            "name": "Ghost",
+            "type": "forbidden",
+            "source_modules": ["app.web"],
+            "forbidden_modules": ["app.db"],
+        }).encode()
+        req = urllib.request.Request(
+            f"{contract_url}/Ghost", data=payload,
+            headers={"Content-Type": "application/json"}, method="PUT",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req)
+        assert exc.value.code == 404
+        assert json.loads(exc.value.read())["error"]["code"] == "NOT_FOUND"
+        assert config.read_bytes() == before
+
+    def test_api_put_contract_missing_without_config_file(self, tmp_path: Path) -> None:
+        config = tmp_path / "buttress.toml"
+        server = ButtressServer(project=Project.open(root=tmp_path), host="127.0.0.1", port=0)
+        base_url = server.start_background()
+        try:
+            payload = json.dumps({
+                "name": "Ghost",
+                "type": "forbidden",
+                "source_modules": ["app.web"],
+                "forbidden_modules": ["app.db"],
+            }).encode()
+            req = urllib.request.Request(
+                f"{base_url}api/v1/contracts/Ghost",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="PUT",
+            )
+            with pytest.raises(urllib.error.HTTPError) as exc:
+                urllib.request.urlopen(req)
+            assert exc.value.code == 404
+            assert json.loads(exc.value.read())["error"]["code"] == "NOT_FOUND"
+            assert not config.exists()
+        finally:
+            server.stop()
+
+    def test_api_put_contract_missing_does_not_overwrite_existing_body_name(
+        self, contract_url: str, tmp_path: Path
+    ) -> None:
+        existing = {
+            "name": "ExistingRule",
+            "type": "forbidden",
+            "source_modules": ["app.web"],
+            "forbidden_modules": ["app.db"],
+            "severity": "info",
+            "description": "original",
+        }
+        create = urllib.request.Request(
+            contract_url,
+            data=json.dumps(existing).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(create) as resp:
+            assert resp.status == 201
+        config = tmp_path / "buttress.toml"
+        before = config.read_bytes()
+
+        req = urllib.request.Request(
+            f"{contract_url}/MissingTarget",
+            data=json.dumps({**existing, "description": "overwritten"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req)
+        assert exc.value.code == 404
+        assert json.loads(exc.value.read())["error"]["code"] == "NOT_FOUND"
+        assert config.read_bytes() == before
+
+    def test_api_put_contract_missing_after_external_removal(
+        self, contract_url: str, tmp_path: Path
+    ) -> None:
+        contract = {
+            "name": "EphemeralRule",
+            "type": "forbidden",
+            "source_modules": ["app.web"],
+            "forbidden_modules": ["app.db"],
+            "severity": "error",
+        }
+        create = urllib.request.Request(
+            contract_url,
+            data=json.dumps(contract).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(create) as resp:
+            assert resp.status == 201
+
+        # Simulate another process deleting the contract while in-memory project.config is stale
+        config = tmp_path / "buttress.toml"
+        config.write_text('source_roots = ["."]\n', encoding="utf-8")
+        before = config.read_bytes()
+
+        req = urllib.request.Request(
+            f"{contract_url}/EphemeralRule",
+            data=json.dumps({**contract, "description": "stale write"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="PUT",
+        )
+        with pytest.raises(urllib.error.HTTPError) as exc:
+            urllib.request.urlopen(req)
+        assert exc.value.code == 404
+        assert json.loads(exc.value.read())["error"]["code"] == "NOT_FOUND"
+        assert config.read_bytes() == before
+
+    def test_api_put_contract(self, contract_url: str) -> None:
+        contract = {
             "name": "PutContractTest",
             "type": "forbidden",
             "source_modules": ["app.web"],
             "forbidden_modules": ["app.db"],
-            "description": "Updated via PUT",
             "severity": "info",
-        }).encode("utf-8")
+        }
+        create = urllib.request.Request(
+            contract_url, data=json.dumps(contract).encode(),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urllib.request.urlopen(create) as resp:
+            assert resp.status == 201
+        payload = json.dumps({**contract, "description": "Updated via PUT"}).encode()
         req = urllib.request.Request(
-            f"{base_url}api/v1/contracts/PutContractTest",
+            f"{contract_url}/PutContractTest",
             data=payload,
             headers={"Content-Type": "application/json"},
             method="PUT",
@@ -428,14 +558,15 @@ const renderInspector = new Function(
             assert data["contract"]["name"] == "PutContractTest"
 
         # Fetch single contract via GET
-        req_get = urllib.request.Request(f"{base_url}api/v1/contracts/PutContractTest")
+        req_get = urllib.request.Request(f"{contract_url}/PutContractTest")
         with urllib.request.urlopen(req_get) as resp_get:
             assert resp_get.status == 200
             data_get = json.loads(resp_get.read().decode("utf-8"))
             assert data_get["name"] == "PutContractTest"
+            assert data_get["description"] == "Updated via PUT"
 
         # Clean up
-        req_del = urllib.request.Request(f"{base_url}api/v1/contracts/PutContractTest", method="DELETE")
+        req_del = urllib.request.Request(f"{contract_url}/PutContractTest", method="DELETE")
         with urllib.request.urlopen(req_del) as resp_del:
             assert resp_del.status == 200
 

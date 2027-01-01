@@ -398,7 +398,11 @@ def register_api_routes(router: Router, project: Project) -> None:
                 if k not in updated_contract:
                     updated_contract[k] = v
 
-            project.add_or_update_contract(updated_contract, replace_name=contract_name)
+            updated = project.update_contract(contract_name, updated_contract)
+            if not updated:
+                return error_response(
+                    f"Contract '{contract_name}' not found", status_code=404, code="NOT_FOUND"
+                )
             return json_response({"status": "updated", "contract": updated_contract}, status_code=200)
         except (ConfigurationError, ValueError) as exc:
             return error_response(f"Invalid contract configuration: {exc}", status_code=400)

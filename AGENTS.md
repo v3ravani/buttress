@@ -46,7 +46,7 @@ Buttress enforces its own modular boundaries (verified by `tests/unit/test_inter
    - `Project` (`src/buttress/api/project.py`) is the stateful coordinator shared across the CLI, Python SDK, and HTTP server.
 3. **Security & Sandboxing:**
    - Project file reads, writes, and remediation backups resolve strictly inside `project_root` or `tx_backup_dir` (`SecurityTraversalError` on escapes).
-   - Web UI static asset deliveries in `ButtressHTTPRequestHandler._serve_static_file()` resolve strictly inside `static_dir` (`src/buttress/server/static/` by default).
+   - Web UI static asset deliveries in `ButtressRequestHandler._serve_static_file()` resolve strictly inside `static_dir` (`src/buttress/server/static/` by default).
    - Server binds strictly to loopback (`127.0.0.1`, `localhost`, `::1`); no external network calls or telemetry exist in runtime code.
 4. **Offline-First & Deterministic:**
    - Analysis, contract evaluation, and remediation must work 100% offline with deterministic output ordering.
