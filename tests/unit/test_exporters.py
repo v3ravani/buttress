@@ -323,3 +323,12 @@ class TestExporters:
             "hint": 0,
         }
 
+
+def test_export_mermaid_escapes_hash_quotes_and_newlines() -> None:
+    graph = DependencyGraph(nodes={'x#quot;y', "n1\nn2", 'a"b'}, edges={})
+    out = export_mermaid(graph)
+    assert '["x#35;quot;y"]' in out
+    assert '["n1#10;n2"]' in out
+    assert '["a#quot;b"]' in out
+    assert '["n1\nn2"]' not in out
+

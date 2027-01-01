@@ -598,3 +598,91 @@ def test_patch_toml_handles_nested_arrays_without_corruption() -> None:
         "exclude_patterns": [["b"]],
         "strict": True,
     }
+
+
+def test_patch_toml_skips_untouched_multiline_values_with_matching_key_lines() -> None:
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
+    from buttress.configuration.writer import patch_toml_keys_preserving_comments
+
+    for delimiter in ('"""', "'''"):
+        original = f'note = {delimiter}\nstrict = true\n{delimiter}\nstrict = true\n'
+        patched = patch_toml_keys_preserving_comments(original, {"strict": False})
+        assert tomllib.loads(patched) == {
+            "note": "strict = true\n",
+            "strict": False,
+        }
+
+    nested_array = (
+        "items = [\n"
+        '    """\n'
+        "strict = true\n"
+        '""",\n'
+        "]\n"
+        "strict = true\n"
+    )
+    patched_array = patch_toml_keys_preserving_comments(nested_array, {"strict": False})
+    assert tomllib.loads(patched_array) == {
+        "items": ["strict = true\n"],
+        "strict": False,
+    }
+
+    dotted_and_quoted = (
+        'meta.note = """\n'
+        "strict = true\n"
+        '"""\n'
+        '"quoted" = \'\'\'\n'
+        "strict = true\n"
+        "'''\n"
+        "strict = true\n"
+    )
+    patched_dotted = patch_toml_keys_preserving_comments(dotted_and_quoted, {"strict": False})
+    assert tomllib.loads(patched_dotted) == {
+        "meta": {"note": "strict = true\n"},
+        "quoted": "strict = true\n",
+        "strict": False,
+    }
+
+
+def test_patch_toml_matches_whitespace_padded_table_headers() -> None:
+    import sys
+
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:
+        import tomli as tomllib
+
+    from buttress.configuration.writer import patch_toml_keys_preserving_comments
+
+    for header in ("[ tool.buttress ]", "[ tool . buttress ]"):
+        original = f"{header}\nstrict = true\n"
+        patched = patch_toml_keys_preserving_comments(
+            original,
+            {"strict": False},
+            is_pyproject=True,
+        )
+        assert tomllib.loads(patched) == {"tool": {"buttress": {"strict": False}}}
+        assert patched.count("buttress") == 1
+
+    original = "[ buttress ]\nstrict = true\n"
+    patched = patch_toml_keys_preserving_comments(original, {"strict": False})
+    assert tomllib.loads(patched) == {"buttress": {"strict": False}}
+    assert patched.count("buttress") == 1
+
+    unrelated = "[tool . butt . ress]\nstrict = true\n"
+    patched_unrelated = patch_toml_keys_preserving_comments(
+        unrelated,
+        {"strict": False},
+        is_pyproject=True,
+    )
+    assert tomllib.loads(patched_unrelated) == {
+        "tool": {
+            "butt": {"ress": {"strict": True}},
+            "buttress": {"strict": False},
+        },
+    }

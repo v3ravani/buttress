@@ -209,6 +209,7 @@ class TestTachParity:
 
     def test_public_interface_enforcement(self) -> None:
         stmts = [
+            _make_stmt("app.client.code", "app.payments", symbol="charge"),
             _make_stmt("app.client.code", "app.payments.process", symbol="charge"),
             _make_stmt("app.client.code", "app.payments.private_impl", symbol="secret_token"),
         ]
@@ -222,5 +223,7 @@ class TestTachParity:
         )
         res = contract.evaluate(graph)
         assert not res.passed
-        assert len(res.findings) == 1
-        assert "secret_token" in res.findings[0].message
+        assert {f.id for f in res.findings} == {
+            "interface_breach_app.client.code_app.payments.private_impl_secret_token",
+            "exclusive_interface_breach_app.client.code_app.payments.process",
+        }

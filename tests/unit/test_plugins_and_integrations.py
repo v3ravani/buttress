@@ -754,9 +754,74 @@ def test_github_actions_format_annotation() -> None:
     assert anno.startswith("::error ")
     assert "file=src/app/main.py" in anno
     assert "line=42" in anno
-    assert "col=8" in anno
+    assert ",col=9," in anno
+    assert ",endColumn=25," in anno
     assert "title=Buttress" in anno
     assert "::Cannot import domain model into presentation" in anno
+
+
+def test_github_actions_columns_convert_zero_based_locations() -> None:
+    finding = Finding(
+        id="f-columns",
+        rule_name="ColumnRule",
+        contract_type="test",
+        severity=Severity.ERROR,
+        message="column mismatch",
+        location=SourceLocation(
+            file_path=Path("src/app/main.py"),
+            line=5,
+            column=0,
+            end_line=5,
+            end_column=14,
+        ),
+    )
+
+    annotation = format_github_annotation(finding)
+
+    assert ",col=1," in annotation
+    assert ",endColumn=15," in annotation
+
+
+def test_github_actions_end_column_zero_is_one_based() -> None:
+    finding = Finding(
+        id="f-end-zero",
+        rule_name="ColumnRule",
+        contract_type="test",
+        severity=Severity.ERROR,
+        message="zero-width column",
+        location=SourceLocation(
+            file_path=Path("src/app/main.py"),
+            line=5,
+            column=0,
+            end_line=5,
+            end_column=0,
+        ),
+    )
+
+    annotation = format_github_annotation(finding)
+
+    assert ",endColumn=1," in annotation
+
+
+def test_github_actions_end_column_none_is_omitted() -> None:
+    finding = Finding(
+        id="f-end-none",
+        rule_name="ColumnRule",
+        contract_type="test",
+        severity=Severity.ERROR,
+        message="missing end column",
+        location=SourceLocation(
+            file_path=Path("src/app/main.py"),
+            line=5,
+            column=0,
+            end_line=5,
+            end_column=None,
+        ),
+    )
+
+    annotation = format_github_annotation(finding)
+
+    assert ",endColumn=" not in annotation
 
 
 def test_github_actions_format_multiple() -> None:

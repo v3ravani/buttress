@@ -520,3 +520,149 @@ depends_on = ["app.repo"]
         assert res.exit_code == 1
         assert "Configuration Conflict" in res.output
         assert cfg_path.read_text(encoding="utf-8") == before_text
+
+
+class TestConfigureIssue263:
+    """Regression tests for configure gaps reported in issue 263."""
+
+    def test_configure_honors_profile(self, tmp_path: Path) -> None:
+        repo = tmp_path / "project"
+        repo.mkdir()
+        (repo / "buttress.toml").write_text(
+            """
+[[modules]]
+path = "app.base"
+
+[profiles.ci]
+[[profiles.ci.modules]]
+path = "app.ci_only"
+""",
+            encoding="utf-8",
+        )
+        runner = CliRunner(env={"COLUMNS": "200"})
+        res = runner.invoke(
+            cli,
+            [
+                "--root",
+                str(repo),
+                "--profile",
+                "ci",
+                "configure",
+                "--section",
+                "modules",
+                "--non-interactive",
+            ],
+        )
+        assert res.exit_code == 0, res.output
+        assert "app.base" in res.output
+        assert "app.ci_only" in res.output
+
+    def test_configure_layers_optional_sibling_display(self, tmp_path: Path) -> None:
+        repo = tmp_path / "project"
+        repo.mkdir()
+        (repo / "buttress.toml").write_text(
+            """
+[[contracts]]
+name = "sibling_layers"
+type = "layers"
+layers = ["app.api", ["app.web", "app.cli"], "app.data"]
+optional_layers = ["app.web"]
+containers = ["app"]
+""",
+            encoding="utf-8",
+        )
+        runner = CliRunner(env={"COLUMNS": "200"})
+        res = runner.invoke(
+            cli,
+            ["--root", str(repo), "configure", "--section", "layers", "--non-interactive"],
+        )
+        assert res.exit_code == 0, res.output
+        sibling_row = next(
+            line for line in res.output.splitlines() if "app.web" in line and "app.cli" in line
+        )
+        assert "Yes" in sibling_row
+
+    @pytest.mark.parametrize(
+        "contracts_toml",
+        [
+            """
+[[contracts.layers]]
+name = "grouped_layers"
+layers = ["app.api", "app.data"]
+containers = ["app"]
+severity = "error"
+""",
+            """
+[contracts.layers]
+name = "grouped_layers"
+layers = ["app.api", "app.data"]
+containers = ["app"]
+severity = "error"
+""",
+        ],
+        ids=["grouped-array", "grouped-table"],
+    )
+    def test_interactive_layers_supports_grouped_contracts(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        contracts_toml: str,
+    ) -> None:
+        repo = tmp_path / "project"
+        repo.mkdir()
+        cfg_path = repo / "buttress.toml"
+        cfg_path.write_text(
+            'source_roots = ["src"]\nproject_packages = ["app"]\n' + contracts_toml,
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            "buttress.cli.commands.configure_cmd._is_interactive_tty", lambda: True
+        )
+        runner = CliRunner(env={"COLUMNS": "200"})
+        res = runner.invoke(
+            cli,
+            ["--root", str(repo), "configure", "--section", "layers"],
+            input="y\ngrouped_layers\napp.api, app.domain, app.data\napp\nn\nwarning\n",
+        )
+        assert res.exit_code == 0, res.output
+        assert "Saved layer contract 'grouped_layers'" in res.output
+        loaded = load_config(cfg_path)
+        contract = next(c for c in loaded.contracts if c.get("name") == "grouped_layers")
+        assert contract["type"] == "layers"
+        assert contract["layers"] == ["app.api", "app.domain", "app.data"]
+        assert contract["severity"] == "warning"
+
+    def test_interactive_interfaces_enter_preserves_empty_public_interface(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        repo = tmp_path / "project"
+        repo.mkdir()
+        cfg_path = repo / "buttress.toml"
+        cfg_path.write_text(
+            """
+[[modules]]
+path = "app.service"
+public_interface = []
+exclusive_interface = true
+depends_on = ["app.repo"]
+""",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(
+            "buttress.cli.commands.configure_cmd._is_interactive_tty", lambda: True
+        )
+        runner = CliRunner(env={"COLUMNS": "200"})
+        # Enter accepts the empty list, then Enter keeps exclusive enabled.
+        res = runner.invoke(
+            cli,
+            ["--root", str(repo), "configure", "--section", "interfaces"],
+            input="y\napp.service\n\n\n",
+        )
+        assert res.exit_code == 0, res.output
+        loaded = load_config(cfg_path)
+        module = next(m for m in loaded.modules if m.path == "app.service")
+        assert module.public_interface == []
+        assert module.exclusive_interface is True
+        assert module.depends_on == ["app.repo"]

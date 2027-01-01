@@ -61,9 +61,8 @@ def config_validate(ctx: ApplicationContext) -> None:
 def config_show(ctx: ApplicationContext) -> None:
     """Display normalized effective configuration for current project."""
     config, path = resolve_project_configuration(ctx)
-    console.print(f"\n[bold cyan]Effective Configuration from {path.name}:[/bold cyan]\n")
+    err_console.print(f"\n[bold cyan]Effective Configuration from {escape(path.name)}:[/bold cyan]\n")
     click.echo(json.dumps(config.model_dump(), indent=2))
-    console.print()
 
 
 @config_group.command(name="schema")

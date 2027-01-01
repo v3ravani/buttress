@@ -44,7 +44,7 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
             target_module=finding.target_module,
             message=finding.message,
         )
-        if not node or not target_sym:
+        if not node or not target_sym or target_sym == "*":
             return False
 
         usage = analyze_symbol_usage(tree, target_sym)
@@ -101,6 +101,16 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
                 rule_name=self.name,
                 fixability=FixabilityStatus.MANUAL,
                 explanation="Cannot safely determine specific imported symbol to remove.",
+            )
+
+        if target_sym == "*":
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.MANUAL,
+                explanation="Wildcard import ('*') cannot be proven unused statically and cannot be automatically removed.",
             )
 
         usage = analyze_symbol_usage(tree, target_sym)

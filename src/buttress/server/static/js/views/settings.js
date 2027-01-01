@@ -86,6 +86,20 @@ export async function renderSettings(container, { isStale }) {
     }
   }
 
+  async function refreshPanelData() {
+    const [health, audit, contractTypes, extDeps] = await Promise.all([
+      store.ensureHealth(),
+      API.auditContracts().catch(() => null),
+      API.getContractTypes().catch(() => ({ types: [] })),
+      API.getExternalDependencies().catch(() => null),
+    ]);
+    if (isStale()) return;
+    healthData = health;
+    auditData = audit;
+    contractTypesData = contractTypes;
+    extDepsData = extDeps;
+  }
+
   async function refreshAllData() {
     const [settingsRes, health, audit, remRules, contractTypes, extDeps] = await Promise.all([
       API.getSettings(),
@@ -129,7 +143,7 @@ export async function renderSettings(container, { isStale }) {
       draftValues = cloneValues(res.settings.values);
       rescanPending = Boolean(res.rescan_required);
       store.invalidateCache();
-      await store.ensureProject(true);
+      await Promise.all([store.ensureProject(true), refreshPanelData()]);
       showToast("Settings saved", `Persisted to ${savedPayload.config_format}.`, "pass");
       renderTab();
     } catch (err) {
@@ -187,7 +201,7 @@ export async function renderSettings(container, { isStale }) {
       try {
         const res = await API.scanProject(true);
         store.invalidateCache();
-        await Promise.all([store.ensureProject(true), store.ensureCheck(true)]);
+        await Promise.all([store.ensureProject(true), store.ensureCheck(true), refreshPanelData()]);
         rescanPending = false;
         showToast("Rescan complete", `${res.total_modules} modules indexed.`, "pass");
         renderTab();
@@ -305,8 +319,9 @@ export async function renderSettings(container, { isStale }) {
         try {
           const res = await API.scanProject(true);
           store.invalidateCache();
-          await Promise.all([store.ensureProject(true), store.ensureCheck(true)]);
+          await Promise.all([store.ensureProject(true), store.ensureCheck(true), refreshPanelData()]);
           showToast("Scan complete", `${res.total_modules} modules re-indexed.`, "pass");
+          renderTab();
         } catch (err) {
           showToast("Scan failed", err.message, "err");
         }

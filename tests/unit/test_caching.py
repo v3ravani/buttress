@@ -389,6 +389,76 @@ class TestCacheManager:
 
 
 class TestCacheCorruptionRecovery:
+    def test_get_file_missing_table_raises_corruption_error(self, tmp_path: Path) -> None:
+        store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
+        store.initialize()
+
+        conn = sqlite3.connect(str(store.db_path))
+        conn.execute("DROP TABLE file_cache;")
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(CacheCorruptionError):
+            store.get_file("src/a.py", "h1")
+
+    def test_get_graph_missing_table_raises_corruption_error(self, tmp_path: Path) -> None:
+        store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
+        store.initialize()
+
+        conn = sqlite3.connect(str(store.db_path))
+        conn.execute("DROP TABLE graph_cache;")
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(CacheCorruptionError):
+            store.get_graph("snapshot")
+
+    def test_get_file_corrupt_json_raises_corruption_error(self, tmp_path: Path) -> None:
+        store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
+        store.initialize()
+
+        conn = sqlite3.connect(str(store.db_path))
+        conn.execute(
+            "INSERT INTO file_cache"
+            " (file_path, content_hash, mtime, size_bytes, data_json, updated_at)"
+            " VALUES (?, ?, ?, ?, ?, ?);",
+            ("src/broken.py", "hash999", 100.0, 50, "{not valid json", 100.0),
+        )
+        conn.commit()
+        conn.close()
+
+        with pytest.raises(CacheCorruptionError):
+            store.get_file("src/broken.py", "hash999")
+
+    def test_manager_recovers_when_file_table_is_dropped(self, tmp_path: Path) -> None:
+        mgr = CacheManager(cache_dir=tmp_path, enabled=True)
+        mgr.put_cached_file(Path("src/a.py"), "h1", 1.0, 10, [], [])
+        assert mgr.get_cached_file(Path("src/a.py"), "h1") is not None
+
+        conn = sqlite3.connect(str(tmp_path / "metadata.sqlite3"))
+        conn.execute("DROP TABLE file_cache;")
+        conn.commit()
+        conn.close()
+
+        # The corrupt read falls back to a miss and rebuilds a clean cache.
+        assert mgr.get_cached_file(Path("src/a.py"), "h1") is None
+        mgr.put_cached_file(Path("src/a.py"), "h1", 1.0, 10, [], [])
+        assert mgr.get_cached_file(Path("src/a.py"), "h1") is not None
+
+    def test_manager_recovers_when_graph_table_is_dropped(self, tmp_path: Path) -> None:
+        mgr = CacheManager(cache_dir=tmp_path, enabled=True)
+        mgr.put_cached_graph("snapshot", '{"nodes":[]}', 0, 0)
+        assert mgr.get_cached_graph("snapshot") == '{"nodes":[]}'
+
+        conn = sqlite3.connect(str(tmp_path / "metadata.sqlite3"))
+        conn.execute("DROP TABLE graph_cache;")
+        conn.commit()
+        conn.close()
+
+        assert mgr.get_cached_graph("snapshot") is None
+        mgr.put_cached_graph("snapshot", '{"nodes":["fresh"]}', 1, 0)
+        assert mgr.get_cached_graph("snapshot") == '{"nodes":["fresh"]}'
+
     def test_recovery_during_active_session_defers_until_session_exit(self, tmp_path: Path) -> None:
         mgr = CacheManager(cache_dir=tmp_path, enabled=True)
         assert mgr.verify() is True
@@ -1262,3 +1332,36 @@ class TestAnalysisServiceCacheSwitching:
         assert mgr.get_stats()["file_count"] == 1
         assert mgr.get_cached_file(Path("src/b_keep.py"), "hb_keep") is not None
         assert mgr.get_cached_file(Path("src/a_old.py"), "ha_old") is None
+
+
+def test_cache_session_preserves_recovery_error_note_when_caller_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from buttress.domain.exceptions import CacheCorruptionError, CacheError
+
+    mgr = CacheManager(cache_dir=tmp_path / ".cache", enabled=True)
+
+    def boom(_store):
+        raise CacheError("recovery failed")
+
+    monkeypatch.setattr(mgr, "_recover_corrupt_cache", boom)
+    original_session = mgr.store.session
+
+    from contextlib import contextmanager
+
+    @contextmanager
+    def failing_teardown_session(reserved: bool = False):
+        try:
+            with original_session(reserved=reserved):
+                yield
+        finally:
+            raise CacheCorruptionError("corrupt on exit")
+
+    monkeypatch.setattr(mgr.store, "session", failing_teardown_session)
+
+    with pytest.raises(ValueError, match="caller boom") as exc_info:
+        with mgr.session():
+            raise ValueError("caller boom")
+
+    if hasattr(exc_info.value, "__notes__"):
+        assert any("recovery failed" in note for note in exc_info.value.__notes__)

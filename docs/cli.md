@@ -52,7 +52,7 @@ Inspect configuration sections (`modules`, `policies`, `contracts`, `layers`, `i
 
 ### `buttress config`
 Inspect, validate, export schema, or migrate configuration files:
-- `buttress config show`: Display merged 5-tier configuration JSON/table including active env overrides.
+- `buttress config show`: Display merged 5-tier configuration including active env overrides. Stdout is pure JSON, so it can be piped to tools such as `jq`; the heading goes to stderr.
 - `buttress config validate`: Validate TOML syntax, directory existence, and semantic contract schemas.
 - `buttress config schema`: Print the JSON Schema for `ButtressConfig`.
 - `buttress config migrate --from-tach tach.toml`: Convert a legacy `tach.toml` file into `buttress.toml`.
@@ -89,7 +89,7 @@ Cross-checks imported third-party modules against declared requirements in `pypr
 buttress check-external --include-optional
 buttress check-external --manifest requirements.txt -f json -o external_deps.json
 ```
-Undeclared dependencies fail in both modes. Uninstalled imports are reported but are non-fatal by default; `--strict` makes them fail with exit code `1`. JSON `"passed"` remains `false` whenever undeclared or uninstalled imports are reported, even when a non-strict run exits `0` for uninstalled imports alone.
+Undeclared dependencies fail in both modes. Uninstalled imports are reported but are non-fatal by default; `--strict` makes them fail with exit code `1`. JSON `"passed"` matches the exit code: it is `true` when the run exits `0`, including a non-strict run that only reports uninstalled imports, and `false` when the run exits `1`.
 Requirements files with a word such as `dev`, `test`, `ci`, or `tox` in their name (for example
 `requirements-dev.txt`, but not `requirements-latest.txt`) declare development dependencies, which
 are considered with `--include-dev`.

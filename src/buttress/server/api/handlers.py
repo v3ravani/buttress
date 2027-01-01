@@ -60,6 +60,13 @@ def register_api_routes(router: Router, project: Project) -> None:
         cfg_path = getattr(project, "config_path", None)
         return Path(cfg_path) if cfg_path else (project.project_root / "buttress.toml")
 
+    def active_baseline_label() -> str:
+        baseline_path = project.baseline_path
+        try:
+            return baseline_path.relative_to(project.project_root.resolve()).as_posix()
+        except ValueError:
+            return baseline_path.name
+
     @router.get("/api/v1/project")
     def get_project(req: Request) -> Response:
         """Return project metadata, discovered packages, and high-level counts."""
@@ -519,12 +526,20 @@ def register_api_routes(router: Router, project: Project) -> None:
         """Return baseline file status, metadata, and all stored entry records."""
         try:
             baseline = project.baseline
+            baseline_file = active_baseline_label()
             if baseline is None:
-                return json_response({"exists": False, "count": 0, "created_at": None, "entries": []})
+                return json_response({
+                    "exists": False,
+                    "count": 0,
+                    "created_at": None,
+                    "baseline_file": baseline_file,
+                    "entries": [],
+                })
             return json_response({
                 "exists": True,
                 "count": len(baseline.entries),
                 "created_at": baseline.generated_at,
+                "baseline_file": baseline_file,
                 "entries": [e.to_dict() for e in baseline.entries.values()],
             })
         except ConfigurationError as exc:
@@ -540,6 +555,7 @@ def register_api_routes(router: Router, project: Project) -> None:
             return json_response({
                 "status": "success",
                 "count": len(baseline.entries),
+                "baseline_file": active_baseline_label(),
                 "entries": [e.to_dict() for e in baseline.entries.values()],
             })
         except UnresolvedModuleError as exc:
@@ -585,7 +601,11 @@ def register_api_routes(router: Router, project: Project) -> None:
         """Preview dependency synchronization proposals."""
         try:
             proposals, changed = project.sync(dry_run=True)
-            return json_response({"proposals": proposals, "changed": changed})
+            return json_response({
+                "proposals": proposals,
+                "changed": changed,
+                "config_file": active_config_file().name,
+            })
         except Exception as exc:
             return error_response(f"Failed to preview sync: {exc}", status_code=500)
 
@@ -594,7 +614,12 @@ def register_api_routes(router: Router, project: Project) -> None:
         """Apply dependency synchronization proposals atomically to configuration."""
         try:
             proposals, changed = project.sync(dry_run=False)
-            return json_response({"status": "applied", "changed": changed, "proposals": proposals})
+            return json_response({
+                "status": "applied",
+                "changed": changed,
+                "proposals": proposals,
+                "config_file": active_config_file().name,
+            })
         except Exception as exc:
             return error_response(f"Failed to apply sync: {exc}", status_code=500)
 
@@ -657,9 +682,9 @@ def register_api_routes(router: Router, project: Project) -> None:
             pkg_instabilities: dict[str, float] = {}
             packages = list({m.split(".")[0] for m in modules})
             for pkg in packages:
-                pkg_mods = [m for m in modules if m == pkg or m.startswith(f"{pkg}.")]
-                ca = sum(len(graph.direct_dependents(m)) for m in pkg_mods)
-                ce = sum(len(graph.direct_dependencies(m)) for m in pkg_mods)
+                pkg_mods = {m for m in modules if m == pkg or m.startswith(f"{pkg}.")}
+                ca = sum(len(graph.direct_dependents(m) - pkg_mods) for m in pkg_mods)
+                ce = sum(len(graph.direct_dependencies(m) - pkg_mods) for m in pkg_mods)
                 i = (ce / (ca + ce)) if (ca + ce) > 0 else 0.0
                 pkg_instabilities[pkg] = round(i, 3)
 
@@ -775,9 +800,13 @@ def register_api_routes(router: Router, project: Project) -> None:
                 scope = _parse_remediation_scope(req.query_param("scope", "project"))
             except ValueError as exc:
                 return error_response(str(exc), status_code=400, code="BAD_REQUEST")
-            file_filter = req.query_param("file")
-            contract_filter = req.query_param("contract")
-            rule_filter = req.query_param("rule")
+            file_filter = (req.query_param("file") or "").strip() or None
+            contract_filter = (req.query_param("contract") or "").strip() or None
+            rule_filter = (req.query_param("rule") or "").strip() or None
+            if scope == "file" and not file_filter:
+                return error_response("'file' is required when scope is 'file'.", status_code=400, code="BAD_REQUEST")
+            if scope == "contract" and not contract_filter:
+                return error_response("'contract' is required when scope is 'contract'.", status_code=400, code="BAD_REQUEST")
             include_stale = (req.query_param("include_stale", "false") or "false").lower() == "true"
 
             plan = project.evaluate_remediations(
@@ -840,11 +869,25 @@ def register_api_routes(router: Router, project: Project) -> None:
                 return error_response(str(exc), status_code=400, code="BAD_REQUEST")
 
             file_filter = body.get("file")
-            if file_filter is not None and (not isinstance(file_filter, str) or not file_filter.strip()):
-                return error_response("'file' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+            if file_filter is not None:
+                if not isinstance(file_filter, str) or not file_filter.strip():
+                    return error_response("'file' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                file_filter = file_filter.strip()
             contract_filter = body.get("contract")
-            if contract_filter is not None and (not isinstance(contract_filter, str) or not contract_filter.strip()):
-                return error_response("'contract' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+            if contract_filter is not None:
+                if not isinstance(contract_filter, str) or not contract_filter.strip():
+                    return error_response("'contract' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                contract_filter = contract_filter.strip()
+            rule_filter = body.get("rule")
+            if rule_filter is not None:
+                if not isinstance(rule_filter, str) or not rule_filter.strip():
+                    return error_response("'rule' must be a non-empty string.", status_code=400, code="BAD_REQUEST")
+                rule_filter = rule_filter.strip()
+
+            if scope == "file" and not file_filter:
+                return error_response("'file' is required when scope is 'file'.", status_code=400, code="BAD_REQUEST")
+            if scope == "contract" and not contract_filter:
+                return error_response("'contract' is required when scope is 'contract'.", status_code=400, code="BAD_REQUEST")
 
             if finding_id and not safe_only:
                 # Apply single finding remediation
@@ -855,6 +898,7 @@ def register_api_routes(router: Router, project: Project) -> None:
                     scope=scope,
                     file_filter=file_filter,
                     contract_filter=contract_filter,
+                    rule_filter=rule_filter,
                     include_stale_suppressions=include_stale,
                 )
                 if safe_only:

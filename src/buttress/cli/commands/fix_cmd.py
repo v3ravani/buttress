@@ -117,13 +117,13 @@ def fix_cmd(
 
     # 1. Handle Undo Mode
     if undo:
-        console.print(f"[bold cyan]Rolling back remediation transaction:[/bold cyan] {undo}")
+        console.print(f"[bold cyan]Rolling back remediation transaction:[/bold cyan] {escape(undo)}")
         try:
             record, verif = project.rollback_remediation(undo)
             console.print(f"[bold green]Rollback successful:[/bold green] Restored {len(record.modified_files)} file(s).")
             for f in record.modified_files:
-                console.print(f"  [dim]- Restored:[/dim] {f}")
-            console.print(f"[dim]{verif.message}[/dim]")
+                console.print(f"  [dim]- Restored:[/dim] {escape(str(f))}")
+            console.print(f"[dim]{escape(verif.message)}[/dim]")
             sys.exit(0)
         except Exception as exc:
             err_console.print(f"[bold red]Rollback failed:[/bold red] {escape(str(exc))}")
@@ -147,8 +147,8 @@ def fix_cmd(
             status_style = "red" if r.rolled_back else "green"
             status_text = "Rolled Back" if r.rolled_back else "Active"
             table.add_row(
-                r.tx_id,
-                r.scope,
+                escape(str(r.tx_id)),
+                escape(str(r.scope)),
                 str(len(r.modified_files)),
                 str(len(r.applied_proposals)),
                 f"[{status_style}]{status_text}[/{status_style}]",
@@ -190,11 +190,11 @@ def fix_cmd(
                 fix_style = "[dim]Manual[/dim]"
 
             table.add_row(
-                p.finding_id,
-                p.rule_name,
+                escape(str(p.finding_id)),
+                escape(str(p.rule_name)),
                 fix_style,
-                p.explanation,
-                p.file_path or "(none)",
+                escape(str(p.explanation)),
+                escape(str(p.file_path)) if p.file_path else "(none)",
             )
 
         console.print(table)
@@ -216,9 +216,9 @@ def fix_cmd(
         console.print(f"\n[bold cyan]Proposed Architectural Fixes ({len(eligible)} eligible):[/bold cyan]\n")
 
         for p in eligible:
-            panel_title = f"{p.rule_name} -> {p.file_path}"
+            panel_title = f"{escape(str(p.rule_name))} -> {escape(str(p.file_path))}"
             safety_color = "green" if p.safety == SafetyClassification.SAFE else ("yellow" if p.safety == SafetyClassification.POTENTIAL_BEHAVIORAL_CHANGE else "red")
-            console.print(Panel(f"[bold]{p.explanation}[/bold]\nSafety: [{safety_color}]{p.safety.value}[/{safety_color}]", title=panel_title))
+            console.print(Panel(f"[bold]{escape(str(p.explanation))}[/bold]\nSafety: [{safety_color}]{escape(p.safety.value)}[/{safety_color}]", title=panel_title))
             if p.diff and p.diff.unified_diff:
                 syntax = Syntax(p.diff.unified_diff, "diff", theme="monokai", line_numbers=False)
                 console.print(syntax)
@@ -294,25 +294,25 @@ def fix_cmd(
         console.print(f"[bold green]Applying {len(selected_ids)} modification(s) atomically...[/bold green]")
         try:
             record, verif = project.apply_remediations(plan=plan, proposal_ids=selected_ids)
-            console.print(f"\n[bold green]Transaction applied:[/bold green] {record.tx_id}")
+            console.print(f"\n[bold green]Transaction applied:[/bold green] {escape(str(record.tx_id))}")
             console.print(f"Modified files ({len(record.modified_files)}):")
             for f in record.modified_files:
-                console.print(f"  [green]+[/green] {f}")
+                console.print(f"  [green]+[/green] {escape(str(f))}")
 
             # Verification Report
             if verif.status == VerificationStatus.SUCCESS:
-                console.print(f"\n[bold green]Verification Passed:[/bold green] {verif.message}")
+                console.print(f"\n[bold green]Verification Passed:[/bold green] {escape(verif.message)}")
             elif verif.status == VerificationStatus.PARTIAL:
-                console.print(f"\n[bold yellow]Verification Partial:[/bold yellow] {verif.message}")
+                console.print(f"\n[bold yellow]Verification Partial:[/bold yellow] {escape(verif.message)}")
             else:
-                console.print(f"\n[bold red]Verification Alert [{verif.status.value}]:[/bold red] {verif.message}")
+                console.print(f"\n[bold red]Verification Alert {escape(f'[{verif.status.value}]')}:[/bold red] {escape(verif.message)}")
 
             if verif.new_violations:
                 console.print(f"[bold red]New Violations Introduced ({len(verif.new_violations)}):[/bold red]")
                 for nv in verif.new_violations:
                     console.print(f"  [red]-[/red] {escape(str(nv.get('rule_name')))}: {escape(str(nv.get('message')))}")
 
-            console.print(f"\n[dim]Use 'buttress fix --undo {record.tx_id}' to safely revert this operation.[/dim]")
+            console.print(f"\n[dim]Use 'buttress fix --undo {escape(str(record.tx_id))}' to safely revert this operation.[/dim]")
             sys.exit(0 if verif.status == VerificationStatus.SUCCESS else 1)
 
         except Exception as exc:

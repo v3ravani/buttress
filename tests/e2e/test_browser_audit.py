@@ -13,6 +13,7 @@ Covers:
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Generator
 from urllib.parse import parse_qs, urlparse
@@ -20,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 pytest.importorskip("playwright", reason="playwright is required for live browser E2E tests")
-from playwright.sync_api import Browser, expect, sync_playwright
+from playwright.sync_api import Browser, Route, expect, sync_playwright
 
 from buttress.api.project import Project
 from buttress.server.server import ButtressServer
@@ -544,6 +545,37 @@ class TestBrowserAuditAndInteractionMatrix:
         assert "linkedin" not in about_text.lower()
 
         context.close()
+
+    @pytest.mark.parametrize(
+        "safety", ["safe", "potential_side_effects", "potential_behavioral_change", "requires_attention"]
+    )
+    def test_selected_fix_safety_confirmation(
+        self, audit_project: tuple[ButtressServer, str, Path], browser: Browser, safety: str
+    ) -> None:
+        _, url, _ = audit_project
+
+        def set_safety(route: Route) -> None:
+            response = route.fetch()
+            proposal = response.json()
+            proposal["safety"] = safety
+            route.fulfill(response=response, json=proposal)
+
+        with browser.new_context() as context:
+            page = context.new_page()
+            page.route("**/api/v1/remediations/preview/*", set_safety)
+            page.goto(f"{url}#remediation", wait_until="networkidle")
+            page.locator("#rem-suggestions-list .item-list-btn").first.click()
+            page.locator("#btn-apply-single-fix").click()
+            body = page.locator("#confirm-modal-body")
+            accept = page.locator("#confirm-modal-accept")
+            expect(body).to_be_visible()
+            if safety == "safe":
+                expect(body).not_to_contain_text("Warning")
+                expect(accept).to_have_class(re.compile(r"\bbtn-primary\b"))
+            else:
+                expect(body).to_contain_text("Warning")
+                expect(body).to_contain_text(safety)
+                expect(accept).to_have_class(re.compile(r"\bbtn-danger-outline\b"))
 
     def test_10_remediation_preview_apply_history_and_undo(
         self, audit_project: tuple[ButtressServer, str, Path], browser: Browser
@@ -2115,3 +2147,306 @@ unmatched_ignore_severity = "info"
             assert page_errors == []
         finally:
             context.close()
+
+    def test_contract_builder_ownership_colons_and_field_clearing(
+        self, tmp_path: Path, browser: Browser
+    ) -> None:
+        """Verify #253: colon-containing ownership_map, cleared optional/plugin fields, and legacy alias removal."""
+        import sys
+
+        if sys.version_info >= (3, 11):
+            import tomllib
+        else:
+            import tomli as tomllib
+
+        pkg = tmp_path / "demo_pkg"
+        pkg.mkdir()
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "a.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (pkg / "b.py").write_text("VALUE = 2\n", encoding="utf-8")
+        cfg_file = tmp_path / "buttress.toml"
+        cfg_file.write_text(
+            """source_roots = ["."]
+project_packages = ["demo_pkg"]
+
+[[contracts]]
+name = "NamingRule"
+type = "custom"
+capability = "naming_convention"
+module_pattern = "demo_pkg.*"
+required_prefix = "svc_"
+required_suffix = "_api"
+regex_pattern = "^svc_.*_api$"
+
+[[contracts]]
+name = "LegacyForbidden"
+type = "custom"
+capability = "forbidden_dependencies"
+source_pattern = "demo_pkg.a"
+forbidden_pattern = "demo_pkg.b"
+
+[[contracts]]
+name = "LegacyAllowed"
+type = "custom"
+capability = "allowed_dependencies"
+source_pattern = "demo_pkg.a"
+allowed_targets = ["demo_pkg.b"]
+
+[[contracts]]
+name = "LegacyMaxDep"
+type = "custom"
+capability = "max_dependency_limit"
+module_patterns = ["demo_pkg.*"]
+metric = "efferent"
+max_count = 5
+""",
+            encoding="utf-8",
+        )
+
+        project = Project.open(tmp_path)
+        server = ButtressServer(project, host="127.0.0.1", port=0)
+        url = server.start_background()
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        def contracts_by_name() -> dict[str, dict[str, object]]:
+            raw = tomllib.loads(cfg_file.read_text(encoding="utf-8"))
+            return {c["name"]: c for c in raw.get("contracts", [])}
+
+        try:
+            page.goto(f"{url}#contracts", wait_until="networkidle")
+
+            # 1. ownership_map values containing colons round-trip intact across reload and re-edit
+            page.click("#btn-toggle-new-contract")
+            page.wait_for_selector("#new-contract-panel", state="visible")
+            page.fill("#contract-name", "OwnershipColons")
+            page.select_option("#contract-type", "custom")
+            page.select_option("#rule-custom-capability", "module_ownership")
+            page.fill("#custom-ownership-map", "demo_pkg.a*: team:payments:core\n: ignored_empty_key")
+            with page.expect_response("**/api/v1/contracts") as create_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert create_resp.value.status in (200, 201)
+            expect(page.locator("#new-contract-panel")).to_be_hidden()
+            assert contracts_by_name()["OwnershipColons"]["ownership_map"] == {
+                "demo_pkg.a*": "team:payments:core"
+            }
+
+            page.reload(wait_until="networkidle")
+            page.locator(".btn-edit-c[data-name='OwnershipColons']").click()
+            expect(page.locator("#custom-ownership-map")).to_have_value("demo_pkg.a*: team:payments:core")
+            with page.expect_response("**/api/v1/contracts/OwnershipColons") as resave_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert resave_resp.value.status == 200
+            assert contracts_by_name()["OwnershipColons"]["ownership_map"] == {
+                "demo_pkg.a*": "team:payments:core"
+            }
+
+            # 2. Clearing optional naming_convention fields deletes them from TOML
+            page.locator(".btn-edit-c[data-name='NamingRule']").click()
+            page.fill("#custom-prefix", "")
+            page.fill("#custom-regex", "")
+            with page.expect_response("**/api/v1/contracts/NamingRule") as naming_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert naming_resp.value.status == 200
+            saved_naming = contracts_by_name()["NamingRule"]
+            assert "required_prefix" not in saved_naming
+            assert "regex_pattern" not in saved_naming
+            assert saved_naming["required_suffix"] == "_api"
+
+            # 3. Editing legacy alias contracts removes superseded keys instead of duplicating them
+            for cname, expected_present, expected_absent in (
+                ("LegacyForbidden", ("source_modules", "forbidden_modules"), ("source_pattern", "forbidden_pattern")),
+                ("LegacyAllowed", ("source_modules", "allowed_targets"), ("source_pattern",)),
+                ("LegacyMaxDep", ("module_pattern",), ("module_patterns",)),
+            ):
+                page.locator(f".btn-edit-c[data-name='{cname}']").click()
+                with page.expect_response(f"**/api/v1/contracts/{cname}") as leg_resp:
+                    page.click("#create-contract-form button[type='submit']")
+                assert leg_resp.value.status == 200
+                saved = contracts_by_name()[cname]
+                for key in expected_present:
+                    assert key in saved, f"Expected {key} in {cname}: {saved}"
+                for key in expected_absent:
+                    assert key not in saved, f"Legacy key {key} should be removed from {cname}: {saved}"
+
+            # 4. Clearing an optional generic plugin contract field removes it from the PUT payload
+            plugin_put_payloads: list[dict[str, object]] = []
+            page.route(
+                "**/api/v1/contracts/types",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "types": [
+                            {
+                                "contract_type": "mock_plugin",
+                                "class_name": "MockPlugin",
+                                "description": "Mock plugin contract",
+                                "is_builtin": False,
+                                "required_fields": ["target"],
+                                "optional_fields": ["note"],
+                            }
+                        ]
+                    },
+                ),
+            )
+            page.route(
+                "**/api/v1/contracts",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "config_file": "buttress.toml",
+                        "contracts": [
+                            {
+                                "name": "MockPluginRule",
+                                "type": "mock_plugin",
+                                "severity": "error",
+                                "target": "demo_pkg",
+                                "note": "remove me",
+                            }
+                        ],
+                    },
+                )
+                if route.request.method == "GET"
+                else route.continue_(),
+            )
+            page.route(
+                "**/api/v1/contracts/MockPluginRule",
+                lambda route: (
+                    plugin_put_payloads.append(json.loads(route.request.post_data or "{}")),
+                    route.fulfill(status=200, json={"status": "updated"}),
+                )[1],
+            )
+            page.reload(wait_until="networkidle")
+            page.locator(".btn-edit-c[data-name='MockPluginRule']").click()
+            note_input = page.locator(".custom-field-input[data-field='note']")
+            expect(note_input).to_have_value("remove me")
+            note_input.fill("")
+            with page.expect_response("**/api/v1/contracts/MockPluginRule") as plugin_resp:
+                page.click("#create-contract-form button[type='submit']")
+            assert plugin_resp.value.status == 200
+            assert len(plugin_put_payloads) == 1
+            assert plugin_put_payloads[0]["target"] == "demo_pkg"
+            assert "note" not in plugin_put_payloads[0]
+
+            assert console_errors == []
+            assert page_errors == []
+        finally:
+            context.close()
+            server.stop()
+
+    def test_web_ui_polish_fixes_issue_266(
+        self, audit_project: tuple[ButtressServer, str, Path], browser: Browser
+    ) -> None:
+        """Verify #266: Help tab bar wraps at 390px, Violations preserves rule filter, Undo reflects failed verification, and dynamic labels."""
+        _, url, _ = audit_project
+
+        # 1. Help .tab-bar wraps within 390px viewport with no clipping or horizontal overflow
+        mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844})
+        mobile_page = mobile_ctx.new_page()
+        try:
+            mobile_page.goto(f"{url}#settings", wait_until="networkidle")
+            mobile_page.locator("[data-set-tab='help']").click()
+            mobile_page.wait_for_selector("#settings-panel-host .tab-bar", state="visible")
+            metrics = mobile_page.evaluate(
+                """() => {
+                    const bar = document.querySelector('#settings-panel-host .tab-bar');
+                    const rect = bar.getBoundingClientRect();
+                    return {
+                        right: rect.right,
+                        innerWidth: window.innerWidth,
+                        scrollWidth: document.documentElement.scrollWidth,
+                        flexWrap: getComputedStyle(bar).flexWrap,
+                    };
+                }"""
+            )
+            assert metrics["flexWrap"] == "wrap"
+            assert metrics["right"] <= metrics["innerWidth"] + 1, f"Help tab-bar clipped: {metrics}"
+            assert metrics["scrollWidth"] <= metrics["innerWidth"] + 1, f"Horizontal overflow: {metrics}"
+        finally:
+            mobile_ctx.close()
+
+        # 2. Violations preserves selected rule filter across Re-run Check
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = ctx.new_page()
+        console_errors: list[str] = []
+        page_errors: list[str] = []
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        try:
+            page.goto(f"{url}#violations", wait_until="networkidle")
+            rule_select = page.locator("#vio-rule-filter")
+            rule_select.wait_for(state="visible")
+            options = [
+                opt
+                for opt in rule_select.locator("option").evaluate_all("els => els.map(e => e.value)")
+                if opt and opt != "all"
+            ]
+            assert options, "Expected at least one violation rule option"
+            chosen_rule = options[0]
+            rule_select.select_option(chosen_rule)
+            with page.expect_response("**/api/v1/check*") as check_resp:
+                page.click("#vio-rerun-btn")
+            assert check_resp.value.status == 200
+            expect(rule_select).to_have_value(chosen_rule)
+
+            # 3. Undo toast uses err variant when verification fails or is missing
+            page.route(
+                "**/api/v1/remediations/history",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "transactions": [
+                            {
+                                "tx_id": "tx-undo-fail",
+                                "timestamp": "2026-12-31T00:00:00Z",
+                                "applied_files": ["src/ecommerce/domain.py"],
+                                "status": "applied",
+                                "proposal_count": 1,
+                            }
+                        ]
+                    },
+                ),
+            )
+            page.route(
+                "**/api/v1/remediations/undo",
+                lambda route: route.fulfill(
+                    status=200,
+                    json={
+                        "status": "rolled_back",
+                        "transaction": {"tx_id": "tx-undo-fail"},
+                        "verification": {"passed": False, "message": "Violation still present after undo."},
+                    },
+                ),
+            )
+            page.goto(f"{url}#remediation", wait_until="networkidle")
+            page.click("[data-rem-mode='history']")
+            page.wait_for_selector(".btn-undo-tx", state="visible")
+            page.locator(".btn-undo-tx").first.click()
+            page.wait_for_selector("#confirm-modal-accept", state="visible")
+            with page.expect_response("**/api/v1/remediations/undo") as undo_resp:
+                page.click("#confirm-modal-accept")
+            assert undo_resp.value.status == 200
+            toast = page.locator("#toast-region .toast").last
+            toast.wait_for(state="visible")
+            assert "err" in (toast.get_attribute("class") or "").split()
+            assert "pass" not in (toast.get_attribute("class") or "").split()
+            assert "verification failed" in toast.inner_text().lower()
+
+            # 4. Dynamic config_file in Remediation Sync and baseline_file in Baselines
+            page.click("[data-rem-mode='sync']")
+            expect(page.locator("#rem-sync-title")).to_contain_text("buttress.toml")
+
+            page.goto(f"{url}#baselines", wait_until="networkidle")
+            expect(page.locator("#baseline-page-subtitle")).to_contain_text("buttress.baseline.json")
+            page.click("#btn-snapshot-baseline")
+            expect(page.locator("#confirm-modal-backdrop")).to_contain_text("buttress.baseline.json")
+            page.keyboard.press("Escape")
+
+            assert console_errors == []
+            assert page_errors == []
+        finally:
+            ctx.close()

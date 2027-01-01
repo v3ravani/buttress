@@ -56,7 +56,7 @@ def configure_cmd(
         )
         raise click.exceptions.Exit(3)
 
-    config = load_config(config_file)
+    config = load_config(config_file, profile=ctx.profile)
 
     console.print(f"\n[bold cyan]Buttress Configuration Editor ({config_file.name})[/bold cyan]\n")
     console.print(f"Target Section: [bold magenta]{section.upper()}[/bold magenta]\n")
@@ -150,7 +150,7 @@ def configure_cmd(
                         dim_optional = set(dim_data.get("optional_layers", [])) if isinstance(dim_data, dict) else set()
                         for idx, layer_item in enumerate(dim_layers):
                             l_name = ", ".join(layer_item) if isinstance(layer_item, list) else str(layer_item)
-                            is_opt = "Yes" if l_name in dim_optional else "No"
+                            is_opt = "Yes" if _layer_is_optional(layer_item, dim_optional) else "No"
                             table.add_row(dim_name, str(idx), l_name, dim_containers, dim_closed, is_opt)
                 else:
                     layers_list = c.get("layers", [])
@@ -159,7 +159,7 @@ def configure_cmd(
                     opt_set = set(c.get("optional_layers", []))
                     for idx, layer_item in enumerate(layers_list):
                         l_name = ", ".join(layer_item) if isinstance(layer_item, list) else str(layer_item)
-                        is_opt = "Yes" if l_name in opt_set else "No"
+                        is_opt = "Yes" if _layer_is_optional(layer_item, opt_set) else "No"
                         table.add_row("1D (default)", str(idx), l_name, containers, closed, is_opt)
 
                 console.print(table)
@@ -315,6 +315,101 @@ def _extract_list_field(target: dict[str, Any], key: str, config_file: Path) -> 
             remediation=f"Define '{key}' as a list of tables instead of a scalar or table.",
         )
     return value
+
+
+def _layer_is_optional(layer_item: Any, optional_layers: set[Any]) -> bool:
+    """Return True when a layer or any sibling in its group is optional."""
+    if isinstance(layer_item, list):
+        return any(str(name) in optional_layers for name in layer_item)
+    return str(layer_item) in optional_layers
+
+
+def _extract_contracts(target: dict[str, Any], config_file: Path) -> list[dict[str, Any]]:
+    """Return contracts from list or grouped [contracts.*] TOML declarations."""
+    value = target.get("contracts")
+    if value is None:
+        return []
+    if isinstance(value, list):
+        contracts: list[dict[str, Any]] = []
+        for entry in value:
+            if not isinstance(entry, dict):
+                raise ConfigurationError(
+                    f"'contracts' in '{config_file}' must contain TOML tables.",
+                    resource=str(config_file),
+                )
+            contracts.append(dict(entry))
+        return contracts
+    if isinstance(value, dict):
+        grouped: list[dict[str, Any]] = []
+        for contract_type, entries in value.items():
+            if isinstance(entries, dict):
+                item = dict(entries)
+                item.setdefault("type", contract_type)
+                grouped.append(item)
+            elif isinstance(entries, list):
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        raise ConfigurationError(
+                            f"'contracts.{contract_type}' in '{config_file}' "
+                            "must contain TOML tables.",
+                            resource=str(config_file),
+                        )
+                    item = dict(entry)
+                    item.setdefault("type", contract_type)
+                    grouped.append(item)
+            else:
+                raise ConfigurationError(
+                    f"'contracts.{contract_type}' in '{config_file}' must be a TOML table "
+                    "or array of tables.",
+                    resource=str(config_file),
+                )
+        return grouped
+    raise ConfigurationError(
+        f"'contracts' in '{config_file}' must be a TOML array or grouped tables.",
+        resource=str(config_file),
+        remediation="Define contracts as [[contracts]] or grouped [contracts.<type>] tables.",
+    )
+
+
+def _store_layer_contract(
+    target: dict[str, Any], merged: dict[str, Any], config_file: Path
+) -> None:
+    """Store a layer contract preserving list or grouped contracts structure."""
+    value = target.get("contracts")
+    contract_name = merged.get("name")
+    if isinstance(value, dict):
+        # Grouped [contracts.*] form: update in place where the contract
+        # already lives, otherwise add it under the layers group.
+        for entries in value.values():
+            if isinstance(entries, dict) and entries.get("name") == contract_name:
+                entries.clear()
+                entries.update(merged)
+                return
+            if isinstance(entries, list):
+                for index, entry in enumerate(entries):
+                    if isinstance(entry, dict) and entry.get("name") == contract_name:
+                        entries[index] = merged
+                        return
+        layers_group = value.get("layers")
+        if layers_group is None:
+            value["layers"] = [merged]
+        elif isinstance(layers_group, dict):
+            value["layers"] = [layers_group, merged]
+        elif isinstance(layers_group, list):
+            layers_group.append(merged)
+        else:
+            raise ConfigurationError(
+                f"'contracts.layers' in '{config_file}' must be a TOML table "
+                "or array of tables.",
+                resource=str(config_file),
+            )
+        return
+    current_items = _extract_list_field(target, "contracts", config_file)
+    contracts: list[Any] = [
+        c for c in current_items if not (isinstance(c, dict) and c.get("name") == contract_name)
+    ]
+    contracts.append(merged)
+    target["contracts"] = contracts
 
 
 def _parse_csv(raw_value: str) -> list[str]:
@@ -485,7 +580,7 @@ def _configure_layers_interactive(config_file: Path) -> None:
         return
 
     target_data = _load_target_section(config_file)
-    existing_contracts = [c for c in _extract_list_field(target_data, "contracts", config_file) if isinstance(c, dict)]
+    existing_contracts = _extract_contracts(target_data, config_file)
     existing = next((c for c in existing_contracts if c.get("name") == contract_name), None)
     _check_layers_contract_editable(existing, contract_name, config_file)
 
@@ -540,9 +635,8 @@ def _configure_layers_interactive(config_file: Path) -> None:
 
     def _apply(raw: dict[str, Any]) -> None:
         target = _extract_target_section(raw, config_file, create=True)
-        current_items = _extract_list_field(target, "contracts", config_file)
         current_existing = next(
-            (c for c in current_items if isinstance(c, dict) and c.get("name") == contract_name),
+            (c for c in _extract_contracts(target, config_file) if c.get("name") == contract_name),
             None,
         )
         _check_layers_contract_editable(current_existing, contract_name, config_file)
@@ -557,11 +651,7 @@ def _configure_layers_interactive(config_file: Path) -> None:
         merged["closed"] = closed
         merged["severity"] = severity
         LayersContractConfig.model_validate(merged)
-        contracts: list[Any] = [
-            c for c in current_items if not (isinstance(c, dict) and c.get("name") == contract_name)
-        ]
-        contracts.append(merged)
-        target["contracts"] = contracts
+        _store_layer_contract(target, merged, config_file)
 
     update_toml_transaction(config_file, _apply)
     console.print(
@@ -590,16 +680,20 @@ def _configure_interfaces_interactive(config_file: Path) -> None:
         else ""
     )
     curr_excl = bool(existing.get("exclusive_interface", True)) if existing else True
+    has_empty_public = existing is not None and existing.get("public_interface") == []
 
     raw_pub = Prompt.ask("Exposed public symbols (comma-separated, leave blank for all public symbols)", default=curr_pub)
     pub_symbols = _parse_csv(raw_pub)
+    # Pressing Enter on an explicit empty list keeps it empty. Typing a
+    # space instead clears it back to all public symbols.
+    preserve_empty_public = has_empty_public and raw_pub == ""
 
     exclusive = (
         Confirm.ask(
             "Enforce exclusive public interface (unlisted symbols are private)?",
             default=curr_excl,
         )
-        if pub_symbols
+        if pub_symbols or preserve_empty_public
         else False
     )
 
@@ -607,6 +701,9 @@ def _configure_interfaces_interactive(config_file: Path) -> None:
     preview["path"] = mod_path
     if pub_symbols:
         preview["public_interface"] = pub_symbols
+        preview["exclusive_interface"] = exclusive
+    elif preserve_empty_public:
+        preview["public_interface"] = []
         preview["exclusive_interface"] = exclusive
     else:
         preview.pop("public_interface", None)
@@ -629,6 +726,9 @@ def _configure_interfaces_interactive(config_file: Path) -> None:
         merged["path"] = mod_path
         if pub_symbols:
             merged["public_interface"] = pub_symbols
+            merged["exclusive_interface"] = exclusive
+        elif preserve_empty_public:
+            merged["public_interface"] = []
             merged["exclusive_interface"] = exclusive
         else:
             merged.pop("public_interface", None)

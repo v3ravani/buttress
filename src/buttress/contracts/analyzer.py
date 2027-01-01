@@ -37,7 +37,7 @@ class ContractAnalyzer:
                 for pol in contract.policies:
                     for forbidden in pol.cannot_depend_on:
                         for allowed in pol.depends_on:
-                            if allowed == forbidden or (allowed != "*" and fnmatch.fnmatch(allowed, forbidden)):
+                            if allowed == forbidden or (allowed != "*" and fnmatch.fnmatchcase(allowed, forbidden)):
                                 conflicts.append(
                                     f"Contradiction in module policy '{pol.path}': '{allowed}' is declared in both "
                                     f"depends_on and cannot_depend_on."
@@ -47,7 +47,7 @@ class ContractAnalyzer:
             for pol in module_policies:
                 for forbidden in pol.cannot_depend_on:
                     for allowed in pol.depends_on:
-                        if allowed == forbidden or (allowed != "*" and fnmatch.fnmatch(allowed, forbidden)):
+                        if allowed == forbidden or (allowed != "*" and fnmatch.fnmatchcase(allowed, forbidden)):
                             conflicts.append(
                                 f"Contradiction in module policy '{pol.path}': '{allowed}' is declared in both "
                                 f"depends_on and cannot_depend_on."
@@ -64,11 +64,11 @@ class ContractAnalyzer:
                     # Check if any ForbiddenContract simultaneously forbids this upper -> lower dependency
                     for f_c in forbidden_contracts:
                         upper_forbidden = any(
-                            fnmatch.fnmatch(upper_layer, src) or fnmatch.fnmatch(src, upper_layer)
+                            fnmatch.fnmatchcase(upper_layer, src) or fnmatch.fnmatchcase(src, upper_layer)
                             for src in f_c.source_modules
                         )
                         lower_forbidden = any(
-                            fnmatch.fnmatch(lower_layer, tgt) or fnmatch.fnmatch(tgt, lower_layer)
+                            fnmatch.fnmatchcase(lower_layer, tgt) or fnmatch.fnmatchcase(tgt, lower_layer)
                             for tgt in f_c.forbidden_modules
                         )
                         if upper_forbidden and lower_forbidden:
@@ -106,7 +106,7 @@ class ContractAnalyzer:
             if pattern in mod_set:
                 return True
             for m in mod_set:
-                if m.startswith(f"{pattern}.") or fnmatch.fnmatch(m, pattern):
+                if m.startswith(f"{pattern}.") or fnmatch.fnmatchcase(m, pattern):
                     return True
             return False
 

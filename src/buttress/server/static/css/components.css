@@ -262,8 +262,10 @@
 /* Segmented Tabs & Filter Bar */
 .tab-bar {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
+  max-width: 100%;
   padding: 3px;
   background-color: var(--bg-subtle);
   border-radius: var(--radius-md);

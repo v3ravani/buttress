@@ -211,7 +211,7 @@ class LayersContract(BaseContract):
                 return True
             if rel_name.startswith(f"{ig}.") or full_name.startswith(f"{ig}."):
                 return True
-            if "*" in ig and (fnmatch.fnmatch(rel_name, ig) or fnmatch.fnmatch(full_name, ig)):
+            if "*" in ig and (fnmatch.fnmatchcase(rel_name, ig) or fnmatch.fnmatchcase(full_name, ig)):
                 return True
         return False
 
@@ -325,7 +325,8 @@ class LayersContract(BaseContract):
                             node_to_idx[node] = layer.index
                             node_container[node] = container
 
-            if plane.exhaustive:
+        if plane.exhaustive:
+            for container in plane.containers or ("",):
                 self._collect_exhaustive_findings(
                     container=container,
                     all_nodes=all_nodes,
@@ -339,7 +340,7 @@ class LayersContract(BaseContract):
         for src, src_idx in sorted(node_to_idx.items()):
             for tgt in sorted(graph.direct_dependencies(src)):
                 tgt_idx = node_to_idx.get(tgt)
-                if tgt_idx is None or matches_any_ignore_rule(src, tgt, self.ignore_rules):
+                if tgt_idx is None:
                     continue
 
                 src_name = plane.layer_defs[src_idx].display_name
@@ -362,6 +363,9 @@ class LayersContract(BaseContract):
                     )
                     guidance = "In a closed layer architecture, imports may only target the immediately adjacent lower layer."
                 else:
+                    continue
+
+                if matches_any_ignore_rule(src, tgt, self.ignore_rules):
                     continue
 
                 edge = graph.get_edge(src, tgt)

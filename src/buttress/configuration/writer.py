@@ -28,7 +28,13 @@ from buttress.utils.atomic_write import (
 )
 
 _HEADER_RE = re.compile(r"^\s*(\[\[?[^\]]+\]?\]?)\s*(?:#.*)?$")
+_HEADER_WHITESPACE_RE = re.compile(r"\s*([.\[\]])\s*")
 _KEY_ASSIGN_RE = re.compile(r"^\s*([A-Za-z0-9_-]+)\s*=\s*(.*)$")
+
+
+def _normalize_header(header: str) -> str:
+    """Remove optional whitespace around table header brackets and dotted separators."""
+    return _HEADER_WHITESPACE_RE.sub(r"\1", header)
 
 
 def _format_toml_key(key: str) -> str:
@@ -182,7 +188,7 @@ def _locate_target_span(lines: list[str], is_pyproject: bool) -> tuple[int, int,
         if multiline_delimiter is None and bracket_depth == 0:
             m = _HEADER_RE.match(line)
             if m:
-                section_names.append((idx, m.group(1).strip()))
+                section_names.append((idx, _normalize_header(m.group(1).strip())))
         bracket_depth, multiline_delimiter = _scan_toml_line(
             line, bracket_depth, multiline_delimiter
         )
@@ -230,10 +236,16 @@ def patch_toml_keys_preserving_comments(
 
     handled: set[str] = set()
     new_section: list[str] = []
+    bracket_depth = 0
+    multiline_delimiter: str | None = None
     i = 0
     while i < len(section_lines):
         line = section_lines[i]
-        m = _KEY_ASSIGN_RE.match(line)
+        m = (
+            _KEY_ASSIGN_RE.match(line)
+            if multiline_delimiter is None and bracket_depth == 0
+            else None
+        )
         if m:
             key = m.group(1)
             rhs = m.group(2)
@@ -251,7 +263,13 @@ def patch_toml_keys_preserving_comments(
                 new_section.extend(formatted.split("\n"))
                 i = span_end + 1
                 continue
+            new_section.extend(section_lines[i : span_end + 1])
+            i = span_end + 1
+            continue
         new_section.append(line)
+        bracket_depth, multiline_delimiter = _scan_toml_line(
+            line, bracket_depth, multiline_delimiter
+        )
         i += 1
 
     # Append new keys at the end of the target span (before trailing blank lines in that span)

@@ -336,3 +336,58 @@ def test_service_create_plan_blocks_different_overlapping_edits_across_equivalen
     assert len(plan.proposals) == 2
     assert all(p.fixability == FixabilityStatus.BLOCKED for p in plan.proposals)
     assert len(plan.eligible_proposals) == 0
+
+
+def test_service_create_plan_file_filter_uses_exact_normalized_paths(test_repo: Path) -> None:
+    """file_filter must match exact normalized paths without substring or lstrip('./') collisions."""
+    from buttress.domain.finding import Finding, Severity
+    from buttress.domain.module import SourceLocation
+    from buttress.remediation.models import RemediationScope
+    from buttress.remediation.service import RemediationService
+
+    def _finding(fid: str, rel_path: str) -> Finding:
+        return Finding(
+            id=fid,
+            rule_name="rule1",
+            contract_type="forbidden",
+            severity=Severity.ERROR,
+            message=f"Violation in {rel_path}",
+            location=SourceLocation(file_path=Path(rel_path), line=1, column=0),
+        )
+
+    findings = [
+        _finding("f_exact", "a.py"),
+        _finding("f_suffix", "beta.py"),
+        _finding("f_dotfile", ".a.py"),
+        _finding("f_parent", "../a.py"),
+    ]
+
+    class DummyProject:
+        project_root = test_repo
+
+    service = RemediationService()
+
+    for query in ("a.py", "  ./a.py  ", "sub/../a.py"):
+        plan = service.create_plan(
+            findings=findings,
+            project=DummyProject(),
+            scope=RemediationScope.FILE,
+            file_filter=query,
+        )
+        assert [p.finding_id for p in plan.proposals] == ["f_exact"], f"Failed for {query!r}"
+
+    dot_plan = service.create_plan(
+        findings=findings,
+        project=DummyProject(),
+        scope=RemediationScope.FILE,
+        file_filter=".a.py",
+    )
+    assert [p.finding_id for p in dot_plan.proposals] == ["f_dotfile"]
+
+    parent_plan = service.create_plan(
+        findings=findings,
+        project=DummyProject(),
+        scope=RemediationScope.FILE,
+        file_filter="../a.py",
+    )
+    assert [p.finding_id for p in parent_plan.proposals] == ["f_parent"]

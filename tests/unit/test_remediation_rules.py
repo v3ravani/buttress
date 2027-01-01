@@ -1753,3 +1753,26 @@ def test_module_policy_deprecation_verifies_the_symbol_on_disk(tmp_path: Path, m
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability != FixabilityStatus.AUTOMATIC
     assert "thing" in (proposal.explanation or "")
+
+
+def test_remove_unused_forbidden_import_rejects_wildcard_import(tmp_path: Path, mock_context):
+    file_p = tmp_path / "client.py"
+    file_p.write_text("from pkg import *\nprint(helper())\n", encoding="utf-8")
+
+    finding = Finding(
+        id="wildcard_1",
+        rule_name="Forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import 'pkg'",
+        guidance="Remove forbidden import.",
+        location=SourceLocation(file_path=Path("client.py"), line=1, column=0),
+        import_chain=("client", "pkg"),
+    )
+
+    rule = RemoveUnusedForbiddenImportRule()
+    assert rule.can_remediate(finding, mock_context) is False
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert "Wildcard" in (proposal.explanation or "")
+

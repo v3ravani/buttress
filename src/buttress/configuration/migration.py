@@ -7,6 +7,7 @@ canonical buttress.toml format.
 from __future__ import annotations
 
 import configparser
+import copy
 from typing import Any
 
 import tomli_w
@@ -37,14 +38,23 @@ def _parse_layers(raw_val: str) -> tuple[list[str | list[str]], list[str]]:
         if not cleaned or cleaned.startswith("#"):
             continue
         group: list[str] = []
+        in_optional_group = False
         for part in cleaned.split("|"):
             name = part.strip()
             if not name:
                 continue
-            if name.startswith("(") and name.endswith(")"):
-                name = name[1:-1].strip()
-                if name:
-                    optional.append(name)
+            opens_group = name.startswith("(")
+            closes_group = name.endswith(")")
+            is_optional = in_optional_group or opens_group
+            if opens_group:
+                name = name.lstrip("(").strip()
+            if closes_group and (in_optional_group or opens_group):
+                name = name.rstrip(")").strip()
+                in_optional_group = False
+            elif opens_group:
+                in_optional_group = True
+            if name and is_optional:
+                optional.append(name)
             if name:
                 group.append(name)
         if not group:
@@ -145,18 +155,26 @@ def migrate_import_linter_ini(ini_content: str) -> dict[str, Any]:
             if "parent_package" in sec:
                 c_dict["parent_package"] = sec.get("parent_package", "").strip()
             elif "ancestors" in sec:
-                # Import Linter names the packages in ``ancestors``; Buttress holds one parent per
-                # contract, so a single ancestor maps straight across and the list is kept when
-                # there are several.
+                # Import Linter can name several ancestors. Buttress holds one parent
+                # per contract, so the append step below expands this temporary list
+                # into one contract for each ancestor.
                 ancestors = _parse_ini_list(sec["ancestors"])
                 if ancestors:
                     c_dict["parent_package"] = ancestors[0]
-                    if len(ancestors) > 1:
-                        c_dict["ancestors"] = ancestors
+                    c_dict["_ancestors"] = ancestors
             if "depth" in sec:
                 c_dict["max_depth"] = sec.getint("depth")
 
-        buttress_config["contracts"].append(c_dict)
+        ancestors = list(dict.fromkeys(c_dict.pop("_ancestors", [])))
+        if len(ancestors) <= 1:
+            buttress_config["contracts"].append(c_dict)
+        else:
+            for index, ancestor in enumerate(ancestors):
+                expanded = copy.deepcopy(c_dict)
+                expanded["parent_package"] = ancestor
+                if index:
+                    expanded["name"] = f"{c_dict['name']} ({ancestor})"
+                buttress_config["contracts"].append(expanded)
 
     return buttress_config
 

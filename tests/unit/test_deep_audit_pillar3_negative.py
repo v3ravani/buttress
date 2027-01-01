@@ -81,7 +81,7 @@ class TestCacheCorruptionAndResilience:
         assert cached.content_hash == "abc123hash"
 
     def test_cache_json_decode_error_resilience(self, tmp_path: Path) -> None:
-        """If a row in file_cache has corrupted JSON, get_file returns None without crashing."""
+        """Corrupted JSON in file_cache raises CacheCorruptionError for recovery."""
         db_file = tmp_path / "metadata.sqlite3"
         store = SqliteCacheStore(db_file)
         store.initialize()
@@ -95,9 +95,9 @@ class TestCacheCorruptionAndResilience:
         conn.commit()
         conn.close()
 
-        # Must return None safely
-        res = store.get_file("src/broken.py", "hash999")
-        assert res is None
+        # Must surface as corruption so CacheManager can rebuild the cache
+        with pytest.raises(CacheCorruptionError):
+            store.get_file("src/broken.py", "hash999")
 
 
 # ==============================================================================

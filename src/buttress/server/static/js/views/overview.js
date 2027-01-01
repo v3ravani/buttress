@@ -264,7 +264,7 @@ export async function renderOverview(container, { isStale, onCleanup }) {
                 (v) => `
               <tr>
                 <td>${severityDotHtml(v.severity)}</td>
-                <td class="mono text-strong">${escapeHtml(v.rule_name)}<div class="text-muted truncate" style="font-size:11px; max-width:175px;">${escapeHtml(v.importer || v.location?.file || v.import_chain?.[0] || "—")}</div></td>
+                <td class="mono text-strong">${escapeHtml(v.rule_name)}<div class="text-muted truncate" style="font-size:11px; max-width:175px;">${escapeHtml(v.importer || v.location?.file || v.dependency_chain?.[0] || "—")}</div></td>
                 <td style="text-align:right;"><button class="btn btn-secondary btn-sm ov-inspect-v" data-vid="${escapeHtml(v.id)}" type="button">Inspect</button></td>
               </tr>
             `

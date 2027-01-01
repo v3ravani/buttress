@@ -59,7 +59,7 @@ class IgnoreRule:
         if "**" in pattern:
             regex = "^" + re.escape(pattern).replace(r"\*\*", ".*").replace(r"\*", r"[^.]+") + "$"
             return bool(re.match(regex, text))
-        return fnmatch.fnmatch(text, pattern)
+        return fnmatch.fnmatchcase(text, pattern)
 
 
 def expand_module_patterns(
@@ -94,7 +94,7 @@ def expand_module_patterns(
                     regex = "^" + re.escape(pat).replace(r"\*\*", ".*").replace(r"\*", r"[^.]+") + "$"
                     if re.match(regex, node):
                         matched.add(node)
-                elif fnmatch.fnmatch(node, pat):
+                elif fnmatch.fnmatchcase(node, pat):
                     matched.add(node)
 
     return matched

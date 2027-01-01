@@ -28,7 +28,7 @@ from buttress.domain.graph import DependencyGraph
 def _matches_pattern(mod: str, pat: str, as_packages: bool) -> bool:
     """Check if module matches pattern, supporting exact match, fnmatch glob, or package hierarchy."""
     clean_pat = pat.strip()
-    if mod == clean_pat or fnmatch.fnmatch(mod, clean_pat):
+    if mod == clean_pat or fnmatch.fnmatchcase(mod, clean_pat):
         return True
     if as_packages:
         if mod.startswith(f"{clean_pat}."):
@@ -562,7 +562,7 @@ class DeclarativeContract(BaseContract):
             matches = [
                 (pat, owner)
                 for pat, owner in self.ownership_map.items()
-                if pat == mod_name or fnmatch.fnmatch(mod_name, pat) or mod_name.startswith(f"{pat}.")
+                if pat == mod_name or fnmatch.fnmatchcase(mod_name, pat) or mod_name.startswith(f"{pat}.")
             ]
             if not matches:
                 return None
@@ -576,8 +576,6 @@ class DeclarativeContract(BaseContract):
                 tgt_owner = get_owner(tgt)
                 if not tgt_owner or src_owner == tgt_owner:
                     continue
-                if matches_any_ignore_rule(src, tgt, self.ignore_rules):
-                    continue
 
                 is_allowed = False
                 for pair in self.allowed_cross_boundary:
@@ -585,17 +583,19 @@ class DeclarativeContract(BaseContract):
                         clean_pair = pair.strip()
                         if "->" in clean_pair:
                             p_from, p_to = [p.strip() for p in clean_pair.split("->", 1)]
-                            if (p_from == src_owner or fnmatch.fnmatch(src_owner, p_from)) and (p_to == tgt_owner or fnmatch.fnmatch(tgt_owner, p_to)):
+                            if (p_from == src_owner or fnmatch.fnmatchcase(src_owner, p_from)) and (p_to == tgt_owner or fnmatch.fnmatchcase(tgt_owner, p_to)):
                                 is_allowed = True
                                 break
                     elif isinstance(pair, dict):
                         p_from = str(pair.get("from", "")).strip()
                         p_to = str(pair.get("to", "")).strip()
-                        if (p_from == src_owner or fnmatch.fnmatch(src_owner, p_from)) and (p_to == tgt_owner or fnmatch.fnmatch(tgt_owner, p_to)):
+                        if (p_from == src_owner or fnmatch.fnmatchcase(src_owner, p_from)) and (p_to == tgt_owner or fnmatch.fnmatchcase(tgt_owner, p_to)):
                             is_allowed = True
                             break
 
                 if not is_allowed and self.disallow_cross_boundary:
+                    if matches_any_ignore_rule(src, tgt, self.ignore_rules):
+                        continue
                     edge = graph.get_edge(src, tgt)
                     loc = edge.sites[0].location if edge and edge.sites else None
                     fp = compute_finding_fingerprint(
@@ -704,6 +704,6 @@ class DeclarativeContract(BaseContract):
                 return True
             if "->" in clean_exc:
                 e_src, e_tgt = [p.strip() for p in clean_exc.split("->", 1)]
-                if (e_src == src or fnmatch.fnmatch(src, e_src)) and (e_tgt == tgt or fnmatch.fnmatch(tgt, e_tgt)):
+                if (e_src == src or fnmatch.fnmatchcase(src, e_src)) and (e_tgt == tgt or fnmatch.fnmatchcase(tgt, e_tgt)):
                     return True
         return False
