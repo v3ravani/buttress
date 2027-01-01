@@ -74,6 +74,27 @@ allow_indirect = True
     assert forbidden_c["forbidden_modules"] == ["myapp.infrastructure"]
     assert forbidden_c["allow_indirect"] is True
 
+
+@pytest.mark.parametrize("option", ["allow_indirect_imports", "allow_indirect"])
+def test_migrate_import_linter_ini_allow_indirect_imports(option: str) -> None:
+    ini = chr(10).join(
+        [
+            "[importlinter]",
+            "root_package = app",
+            "",
+            "[importlinter:contract:f]",
+            "name = F",
+            "type = forbidden",
+            "source_modules =",
+            "    app.a",
+            "forbidden_modules =",
+            "    app.b",
+            f"{option} = True",
+        ]
+    )
+    contract = migrate_import_linter_ini(ini)["contracts"][0]
+    assert contract["allow_indirect"] is True
+
     toml_text = render_to_toml_string(migrated)
     assert "[tool.buttress]" in toml_text
     assert "project_packages" in toml_text
