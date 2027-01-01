@@ -50,7 +50,7 @@ def format_github_annotation(
                 pass
         params.append(f"file={escape_property_value(path_to_show.as_posix())}")
         params.append(f"line={max(1, finding.location.line)}")
-        params.append(f"col={max(1, (finding.location.column or 0) + 1)}")
+        params.append(f"col={max(1, finding.location.column + 1)}")
         if finding.location.end_line:
             params.append(f"endLine={max(1, finding.location.end_line)}")
         if finding.location.end_column is not None:
