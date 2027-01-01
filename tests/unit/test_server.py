@@ -93,6 +93,22 @@ class TestServerEndpoints:
             assert data["total_modules"] > 0
             assert "buttress" in data["packages"]
             assert data["cycles_count"] == 0
+            assert data["cache_enabled"] is True
+            assert data["baseline_file"]
+
+    @pytest.mark.parametrize("cache_dir_line", ["", "cache_dir = '.custom/cache'" + chr(10)])
+    def test_api_get_project_cache_enabled(self, tmp_path: Path, cache_dir_line: str) -> None:
+        (tmp_path / "pkg").mkdir()
+        (tmp_path / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+        config = "source_roots = ['.']" + chr(10) + cache_dir_line
+        (tmp_path / "buttress.toml").write_text(config, encoding="utf-8")
+        router = Router()
+        register_api_routes(router, Project.open(tmp_path))
+        response = router.dispatch(Request("GET", "/api/v1/project", {}, {}, b""))
+        assert response is not None and response.status_code == 200
+        data = json.loads(response.body)
+        assert data["cache_enabled"] is True
+        assert data["baseline_file"] == "buttress.baseline.json"
 
     def test_api_post_scan(self, running_server: tuple[ButtressServer, str]) -> None:
         _, base_url = running_server
