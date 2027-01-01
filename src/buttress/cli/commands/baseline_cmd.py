@@ -71,11 +71,12 @@ def baseline_create(ctx: ApplicationContext, output_file: Optional[Path]) -> Non
     """Evaluate contracts and capture all current violations into a new baseline."""
     config, baseline_service, active_findings = _evaluate_active_findings(ctx)
 
-    target_path = (
-        output_file
-        if output_file is not None
-        else _configured_baseline_path(config, ctx.project_root)
-    )
+    if output_file is None:
+        target_path = _configured_baseline_path(config, ctx.project_root)
+    elif output_file.is_absolute():
+        target_path = output_file
+    else:
+        target_path = ctx.project_root / output_file
     baseline = baseline_service.create_or_update_baseline(active_findings, target_path)
 
     console.print(

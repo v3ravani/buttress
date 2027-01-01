@@ -74,7 +74,12 @@ def init_cmd(
     no_detect: bool,
 ) -> None:
     """Initialize Buttress in a Python project repository."""
-    target_path = config_path or (ctx.project_root / "buttress.toml")
+    if config_path is None:
+        target_path = ctx.project_root / "buttress.toml"
+    elif config_path.is_absolute():
+        target_path = config_path
+    else:
+        target_path = ctx.project_root / config_path
 
     if target_path.exists() and not force:
         if non_interactive and not yes:
