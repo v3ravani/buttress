@@ -24,6 +24,7 @@ Please follow these rules when updating this file:
 - [Ankitkeshri03](https://github.com/Ankitkeshri03)
 - [ayushdwivedi-stack](https://github.com/ayushdwivedi-stack)
 - [BlaZe08-Dev](https://github.com/BlaZe08-Dev)
+- [carryok](https://github.com/carryok)
 - [chintamahathi](https://github.com/chintamahathi)
 - [danishcodepy](https://github.com/danishcodepy)
 - [ff66ccff](https://github.com/ff66ccff)
