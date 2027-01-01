@@ -100,7 +100,8 @@ def register_api_routes(router: Router, project: Project) -> None:
                 "total_edges": edges_count,
                 "total_contracts": len(contracts),
                 "cycles_count": len(cycles),
-                "cache_enabled": bool(getattr(project.config, "cache_dir", None)),
+                "cache_enabled": True,
+                "baseline_file": active_baseline_label(),
             })
         except Exception as exc:
             return error_response(f"Failed to fetch project info: {exc}", status_code=500)
