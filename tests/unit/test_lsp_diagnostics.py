@@ -302,3 +302,33 @@ def test_short_frame_write_propagates(configured_project: Project) -> None:
     adapter = LspDiagnosticAdapter(configured_project, ShortStream())
     with pytest.raises(OSError, match="Incomplete LSP diagnostic"):
         adapter.refresh()
+
+
+def test_diagnostics_by_uri_skips_non_utf8_file(configured_project: Project) -> None:
+    bad_file = configured_project.root / "src" / "bad.py"
+    bad_file.parent.mkdir(parents=True, exist_ok=True)
+    bad_file.write_bytes(b"\xff\xfe\x00invalid")
+
+    good_file = configured_project.root / "src" / "good.py"
+    good_file.write_text("import os\n", encoding="utf-8")
+
+    bad_finding = Finding(
+        id="bad",
+        rule_name="rule",
+        contract_type="layers",
+        severity=Severity.ERROR,
+        message="bad encoding",
+        location=SourceLocation(file_path=Path("src/bad.py"), line=1, column=0),
+    )
+    good_finding = Finding(
+        id="good",
+        rule_name="rule",
+        contract_type="layers",
+        severity=Severity.ERROR,
+        message="good file",
+        location=SourceLocation(file_path=Path("src/good.py"), line=1, column=0),
+    )
+
+    grouped = diagnostics_by_uri(configured_project.root, [bad_finding, good_finding])
+    assert bad_file.as_uri() not in grouped
+    assert good_file.as_uri() in grouped

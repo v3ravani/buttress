@@ -55,7 +55,13 @@ def export_mermaid(
     # Declare node labels
     for node in sorted_nodes:
         node_id = node_ids[node]
-        escaped_label = node.replace('"', "#quot;")
+        escaped_label = (
+            node.replace("#", "#35;")
+            .replace('"', "#quot;")
+            .replace("\r\n", "#10;")
+            .replace("\r", "#10;")
+            .replace("\n", "#10;")
+        )
         lines.append(f'    {node_id}["{escaped_label}"]')
 
     # Declare edges

@@ -150,7 +150,7 @@ Use `buttress sync` to keep `[[modules]]` `depends_on` arrays synchronized with 
 Restricts external callers of a module or package to explicitly exported public symbols (`__all__` or `public_interface`), preventing fragile deep imports into private helpers.
 
 - **Required fields:** `module_path` (string), `public_interface` (list of exported symbol names)
-- **Optional fields:** `exclusive` (bool — when `true`, also rejects symbol-less direct module imports `import module_path.sub` outside the package root), `ignore_imports`, `unmatched_ignore_severity`, `severity`
+- **Optional fields:** `exclusive` (bool — when `true`, rejects direct imports from internal submodules outside the package root, including public-symbol imports, unless the submodule itself is explicitly listed in `public_interface`), `ignore_imports`, `unmatched_ignore_severity`, `severity`
 
 ```toml
 [[contracts]]

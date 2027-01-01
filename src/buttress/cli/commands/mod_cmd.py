@@ -6,10 +6,12 @@ Enables inspecting, declaring, editing, and deleting module boundaries.
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 from typing import Any, Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.prompt import Confirm, Prompt
 from rich.table import Table
 
@@ -20,6 +22,31 @@ from buttress.domain.exceptions import ConfigurationError
 
 console = Console()
 err_console = Console(stderr=True)
+
+
+def _buttress_table(
+    raw: dict[str, Any], config_file: Path, *, create: bool = False
+) -> dict[str, Any]:
+    """Return the Buttress table, rejecting malformed [tool] sections."""
+    if config_file.name != "pyproject.toml":
+        return raw
+    tool_dict = raw.setdefault("tool", {}) if create else raw.get("tool", {})
+    if not isinstance(tool_dict, dict):
+        raise ConfigurationError(
+            f"[tool] in '{config_file}' must be a TOML table.",
+            resource=str(config_file),
+            remediation="Define [tool] as a TOML table instead of a scalar or array.",
+        )
+    buttress_dict = (
+        tool_dict.setdefault("buttress", {}) if create else tool_dict.get("buttress", {})
+    )
+    if not isinstance(buttress_dict, dict):
+        raise ConfigurationError(
+            f"[tool.buttress] in '{config_file}' must be a TOML table.",
+            resource=str(config_file),
+            remediation="Define [tool.buttress] as a TOML table instead of a scalar or array.",
+        )
+    return buttress_dict
 
 
 @click.command(name="mod")
@@ -120,7 +147,7 @@ def mod_cmd(
             console.print("[dim]Use 'buttress mod <path>' to declare a new boundary.[/dim]")
             return
 
-        config = load_config(config_file)
+        config = load_config(config_file, profile=ctx.profile)
         table = Table(title=f"Declared Module Boundaries ({config_file.name})", header_style="bold cyan")
         table.add_column("Module Path", style="yellow")
         table.add_column("Depends On (Allowed)", style="green")
@@ -205,13 +232,12 @@ def mod_cmd(
 
     if config_file and config_file.is_file():
         raw_data = load_raw_toml(config_file)
-        is_pyproject = config_file.name == "pyproject.toml"
-        target_dict = raw_data.get("tool", {}).get("buttress", {}) if is_pyproject else raw_data
+        target_dict = _buttress_table(raw_data, config_file)
+        raw_modules = target_dict.get("modules", [])
         existing_modules: list[dict[str, Any]] = (
-            target_dict.get("modules", []) if isinstance(target_dict, dict) else []
+            [m for m in raw_modules if isinstance(m, dict)] if isinstance(raw_modules, list) else []
         )
     else:
-        is_pyproject = False
         existing_modules = []
 
     # Find existing entry
@@ -298,18 +324,25 @@ def mod_cmd(
     conflict = set(new_entry.get("depends_on", [])).intersection(set(new_entry.get("cannot_depend_on", [])))
     if conflict:
         err_console.print(
-            f"[bold red]Configuration Conflict:[/bold red] Dependencies {conflict} cannot be in both 'depends_on' and 'cannot_depend_on'."
+            f"[bold red]Configuration Conflict:[/bold red] Dependencies {escape(str(sorted(conflict)))} cannot be in both 'depends_on' and 'cannot_depend_on'."
         )
-        sys.exit(1)
+        sys.exit(3)
 
     if not config_file:
         config_file = ctx.project_root / "buttress.toml"
         config_file.write_text("", encoding="utf-8")
 
     def _modify_add(raw: dict[str, Any]) -> None:
-        t_dict = raw.setdefault("tool", {}).setdefault("buttress", {}) if is_pyproject else raw
+        t_dict = _buttress_table(raw, config_file, create=True)
         curr_mods = t_dict.get("modules", [])
-        filtered_modules = [m for m in curr_mods if m.get("path") != target_path]
+        if not isinstance(curr_mods, list):
+            raise ConfigurationError(
+                f"'modules' in '{config_file}' must be a TOML array.",
+                resource=str(config_file),
+            )
+        filtered_modules = [
+            m for m in curr_mods if not (isinstance(m, dict) and m.get("path") == target_path)
+        ]
         filtered_modules.append(new_entry)
         t_dict["modules"] = filtered_modules
 

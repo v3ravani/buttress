@@ -94,8 +94,9 @@ def diagnostics_by_uri(project_root: Path, findings: Iterable[Finding]) -> dict[
             else:
                 try:
                     source_lines[path] = path.read_text(encoding="utf-8").split("\n")
-                except FileNotFoundError:
-                    # An editor may delete a file between scan and publication.
+                except (OSError, UnicodeDecodeError):
+                    # An editor may delete a file between scan and publication,
+                    # or a source file may not be valid UTF-8.
                     source_lines[path] = None
         lines = source_lines[path]
         if lines is None:

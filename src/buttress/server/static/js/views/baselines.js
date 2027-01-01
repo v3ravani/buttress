@@ -10,7 +10,7 @@ export async function renderBaselines(container, { isStale }) {
     <div class="page-header-bar">
       <div>
         <h1 class="page-title">Baselines &amp; Drift</h1>
-        <p class="page-subtitle">Track newly introduced architectural drift against grandfathered legacy violations in buttress.baseline.json.</p>
+        <p class="page-subtitle" id="baseline-page-subtitle">Track newly introduced architectural drift against grandfathered legacy violations.</p>
       </div>
       <div class="page-actions">
         <button id="btn-snapshot-baseline" class="btn btn-primary btn-sm" type="button">Snapshot Baseline</button>
@@ -36,6 +36,7 @@ export async function renderBaselines(container, { isStale }) {
   let statusData = null;
   let diffData = null;
   let activeTab = "drift";
+  let activeBaselineFile = store.get().project?.baseline_file || "baseline file";
 
   function renderContent() {
     const host = document.getElementById("baseline-tab-content");
@@ -153,6 +154,13 @@ export async function renderBaselines(container, { isStale }) {
       [statusData, diffData] = await Promise.all([API.getBaseline(), API.getBaselineDiff()]);
       if (isStale()) return;
 
+      const baselineFileLabel = statusData.baseline_file || store.get().project?.baseline_file || "baseline file";
+      activeBaselineFile = baselineFileLabel;
+      const subtitleEl = document.getElementById("baseline-page-subtitle");
+      if (subtitleEl) {
+        subtitleEl.textContent = `Track newly introduced architectural drift against grandfathered legacy violations in ${baselineFileLabel}.`;
+      }
+
       const retained = diffData.unchanged_violations_count || 0;
       const added = diffData.new_violations_count || 0;
       const resolved = diffData.resolved_violations_count || 0;
@@ -163,7 +171,7 @@ export async function renderBaselines(container, { isStale }) {
           <div class="kpi-card">
             <span class="kpi-label">Stored Baseline Entries</span>
             <span class="kpi-value">${statusData.count}</span>
-            <span class="kpi-sub">${statusData.exists ? "buttress.baseline.json active" : "No baseline snapshot stored"}</span>
+            <span class="kpi-sub">${statusData.exists ? `${escapeHtml(baselineFileLabel)} active` : "No baseline snapshot stored"}</span>
           </div>
           <div class="kpi-card">
             <span class="kpi-label">New Drift Violations</span>
@@ -199,7 +207,7 @@ export async function renderBaselines(container, { isStale }) {
   document.getElementById("btn-snapshot-baseline").addEventListener("click", async () => {
     const ok = await openConfirmModal({
       title: "Snapshot Architecture Baseline",
-      bodyHtml: "Save all currently active violations as the grandfathered baseline in <code>buttress.baseline.json</code>?",
+      bodyHtml: `Save all currently active violations as the grandfathered baseline in <code>${escapeHtml(activeBaselineFile)}</code>?`,
       confirmLabel: "Write Baseline",
     });
     if (!ok) return;

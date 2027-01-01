@@ -301,8 +301,13 @@ class SqliteCacheStore:
                 suppressions=data.get("suppressions", []),
                 public_symbols=data.get("public_symbols", []),
             )
-        except (sqlite3.DatabaseError, json.JSONDecodeError):
-            return None
+        except (sqlite3.DatabaseError, json.JSONDecodeError) as exc:
+            # A damaged cache must surface as corruption so CacheManager can
+            # rebuild it, instead of looking like an ordinary cache miss.
+            raise CacheCorruptionError(
+                cache_file=str(self.db_path),
+                reason=f"Failed to read cached file analysis: {exc}",
+            ) from exc
         finally:
             if owns_conn:
                 conn.close()
@@ -366,8 +371,13 @@ class SqliteCacheStore:
                 cur = conn.execute("SELECT graph_json FROM graph_cache WHERE key = ?;", (key,))
                 row = cur.fetchone()
                 return row["graph_json"] if row else None
-            except sqlite3.DatabaseError:
-                return None
+            except sqlite3.DatabaseError as exc:
+                # Same contract as get_file(): corruption must trigger
+                # CacheManager recovery, not a silent cache miss.
+                raise CacheCorruptionError(
+                    cache_file=str(self.db_path),
+                    reason=f"Failed to read cached graph snapshot: {exc}",
+                ) from exc
 
     def put_graph(self, key: str, graph_json: str, node_count: int, edge_count: int) -> None:
         """Store dependency graph JSON snapshot."""

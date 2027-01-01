@@ -198,7 +198,10 @@ class Project:
                 config=self.config,
             )
             applied_proposals, changed = self._sync_service.apply_sync(
-                self.config_path, proposals, dry_run=dry_run
+                self.config_path,
+                proposals,
+                dry_run=dry_run,
+                project_root=self.root,
             )
             if changed and not dry_run and self.config_path.is_file():
                 reload_ctx = ApplicationContext(project_root=self.root, config_path=self.config_path)

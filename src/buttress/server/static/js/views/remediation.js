@@ -114,7 +114,7 @@ export async function renderRemediation(container, { isStale }) {
     <!-- Boundary Sync Mode -->
     <div id="rem-mode-sync" style="display:none;" class="panel">
       <div class="panel-header">
-        <span class="panel-title">Configuration Boundary Sync (buttress.toml)</span>
+        <span class="panel-title" id="rem-sync-title">Configuration Boundary Sync</span>
         <button id="btn-apply-sync" class="btn btn-primary btn-sm" type="button">Apply Sync Changes</button>
       </div>
       <div id="sync-proposals-panel" class="panel-body">
@@ -471,9 +471,12 @@ export async function renderRemediation(container, { isStale }) {
     try {
       const res = await API.getSyncPreview();
       if (isStale() || seq !== syncSeq) return;
+      const configFileLabel = res.config_file || store.get().project?.config_file || "configuration file";
+      const syncTitleEl = document.getElementById("rem-sync-title");
+      if (syncTitleEl) syncTitleEl.textContent = `Configuration Boundary Sync (${configFileLabel})`;
       const entries = Object.entries(res.proposals || {});
       if (entries.length === 0 || res.changed === false) {
-        panel.innerHTML = emptyStateHtml("Boundaries Synchronized", "Declared module dependencies in buttress.toml match actual static imports.");
+        panel.innerHTML = emptyStateHtml("Boundaries Synchronized", `Declared module dependencies in ${configFileLabel} match actual static imports.`);
         return;
       }
       panel.innerHTML = `
@@ -560,7 +563,17 @@ export async function renderRemediation(container, { isStale }) {
           try {
             const resUndo = await API.undoRemediation(txId);
             await resetOptionsAfterMutation();
-            showToast("Rollback complete", resUndo.verification?.message || `Restored ${txId}`, "pass");
+            const verification = resUndo.verification;
+            if (verification?.passed === true) {
+              showToast("Rollback complete", verification.message || `Restored ${txId}`, "pass");
+            } else {
+              const verificationAvailable = Boolean(verification);
+              showToast(
+                verificationAvailable ? "Rollback complete, verification failed" : "Rollback complete, verification unavailable",
+                verification?.message || `Restored ${txId}, but post-rollback verification ${verificationAvailable ? "did not pass" : "is unavailable"}.`,
+                "err"
+              );
+            }
             loadPlan();
             loadHistory();
           } catch (err) {
@@ -569,7 +582,9 @@ export async function renderRemediation(container, { isStale }) {
         });
       });
     } catch (err) {
-      host.innerHTML = `<div class="panel-body text-err">${escapeHtml(err.message)}</div>`;
+      if (!isStale() && seq === historySeq) {
+        host.innerHTML = `<div class="panel-body text-err">${escapeHtml(err.message)}</div>`;
+      }
     }
   }
 
@@ -635,16 +650,18 @@ export async function renderRemediation(container, { isStale }) {
   });
 
   document.getElementById("btn-apply-sync").addEventListener("click", async () => {
+    const configFileLabel = store.get().project?.config_file || "configuration file";
     const ok = await openConfirmModal({
       title: "Synchronize Module Boundaries",
-      bodyHtml: "Write computed dependency boundaries into <code>buttress.toml</code>?",
+      bodyHtml: `Write computed dependency boundaries into <code>${escapeHtml(configFileLabel)}</code>?`,
       confirmLabel: "Apply Sync",
     });
     if (!ok) return;
     try {
       const res = await API.applySync();
+      const targetLabel = res.config_file || configFileLabel;
       store.invalidateCache();
-      showToast("Sync applied", res.changed ? "Updated buttress.toml boundaries." : "Configuration already up to date.", "pass");
+      showToast("Sync applied", res.changed ? `Updated ${targetLabel} boundaries.` : "Configuration already up to date.", "pass");
       await loadSyncProposals();
     } catch (err) {
       showToast("Sync failed", err.message, "err");

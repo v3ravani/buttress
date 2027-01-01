@@ -5,6 +5,7 @@ Coordinates cache retrieval and storage during static analysis workflows.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 from contextlib import ExitStack, contextmanager
@@ -16,6 +17,8 @@ from buttress.domain.import_statement import ImportStatement
 from buttress.domain.suppression import Suppression
 from buttress.infrastructure.cache.models import CachedFileAnalysis
 from buttress.infrastructure.cache.sqlite_store import SqliteCacheStore
+
+logger = logging.getLogger(__name__)
 
 
 class CacheManager:
@@ -246,6 +249,7 @@ class CacheManager:
         except BaseException as exc:
             if exc is caller_error:
                 raise
+            recovery_error: Optional[BaseException] = None
             try:
                 # Only errors originating in store teardown establish a recovery
                 # boundary here. Generic CacheError (e.g. failed recovery cleanup)
@@ -253,8 +257,17 @@ class CacheManager:
                 if not isinstance(exc, (CacheCorruptionError, sqlite3.DatabaseError)):
                     raise
                 self._recover_corrupt_cache(active_store)
+            except BaseException as rec_exc:
+                recovery_error = rec_exc
+                if caller_error is None:
+                    raise
             finally:
                 if caller_error is not None:
+                    if recovery_error is not None and recovery_error is not exc:
+                        note = f"Cache recovery also failed during teardown: {recovery_error!r}"
+                        if hasattr(caller_error, "add_note"):
+                            caller_error.add_note(note)
+                        logger.warning(note)
                     raise caller_error from exc
 
     def clear(self) -> None:

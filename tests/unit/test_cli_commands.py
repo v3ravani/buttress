@@ -597,7 +597,7 @@ class TestCliCommands:
             cli,
             ["mod", "pkg.service", "--cannot-depend-on", "pkg.core", "--root", str(tmp_path)],
         )
-        assert res_conflict.exit_code == 1
+        assert res_conflict.exit_code == 3
 
     @pytest.mark.parametrize(
         ("module", "expected_external"),
@@ -818,3 +818,123 @@ class TestCliCommands:
         loaded = load_config(pyproject)
         assert loaded.source_roots == ["src"]
 
+
+
+class TestCliConsistencyIssue263:
+    """Regression tests for CLI consistency and output bugs in issue 263."""
+
+    def test_config_show_stdout_is_pure_json(
+        self, project_with_config: Path
+    ) -> None:
+        import subprocess
+        import sys
+
+        proc = subprocess.run(
+            [sys.executable, "-m", "buttress", "--root", str(project_with_config), "config", "show"],
+            capture_output=True,
+            text=True,
+        )
+        assert proc.returncode == 0, proc.stderr
+        payload = json.loads(proc.stdout)
+        assert payload["source_roots"] == ["src"]
+        assert "Effective Configuration" not in proc.stdout
+        assert "Effective Configuration" in proc.stderr
+
+    @pytest.mark.parametrize(
+        ("strict", "expected_exit_code", "expected_passed"),
+        [(False, 0, True), (True, 1, False)],
+        ids=["non-strict", "strict"],
+    )
+    def test_check_external_json_passed_matches_exit_code(
+        self,
+        cli_runner: CliRunner,
+        tmp_path: Path,
+        strict: bool,
+        expected_exit_code: int,
+        expected_passed: bool,
+    ) -> None:
+        missing_import = "nonexistent_xyz_pkg_999"
+        (tmp_path / "pyproject.toml").write_text(
+            '[project]\nname = "sample"\nversion = "0.1"\ndependencies = []\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "buttress.toml").write_text('packages = ["sample"]\n', encoding="utf-8")
+        sample = tmp_path / "sample"
+        sample.mkdir()
+        (sample / "__init__.py").write_text("", encoding="utf-8")
+        (sample / "main.py").write_text(f"import {missing_import}\n", encoding="utf-8")
+
+        args = ["--root", str(tmp_path), "check-external", "-f", "json"]
+        if strict:
+            args.append("--strict")
+        result = cli_runner.invoke(cli, args)
+
+        assert result.exit_code == expected_exit_code, result.output
+        report = json.loads(result.output)
+        assert report["passed"] is expected_passed
+        assert report["uninstalled_modules"] == [missing_import]
+
+    def test_mod_list_honors_profile(
+        self, cli_runner: CliRunner, tmp_path: Path
+    ) -> None:
+        (tmp_path / "buttress.toml").write_text(
+            """
+[[modules]]
+path = "app.base"
+
+[profiles.ci]
+[[profiles.ci.modules]]
+path = "app.ci_only"
+""",
+            encoding="utf-8",
+        )
+        result = cli_runner.invoke(
+            cli, ["--root", str(tmp_path), "--profile", "ci", "mod", "--list"]
+        )
+        assert result.exit_code == 0, result.output
+        assert "app.base" in result.output
+        assert "app.ci_only" in result.output
+
+    @pytest.mark.parametrize(
+        ("content", "expected_snippet"),
+        [
+            ('tool = "invalid"\n', "[tool]"),
+            ('[tool]\nbuttress = "invalid"\n', "[tool.buttress]"),
+        ],
+    )
+    def test_mod_add_rejects_malformed_tool_table(
+        self,
+        cli_runner: CliRunner,
+        tmp_path: Path,
+        content: str,
+        expected_snippet: str,
+    ) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(content, encoding="utf-8")
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "--config", str(pyproject), "mod", "app.service"],
+        )
+        assert result.exit_code == 3, result.output
+        assert expected_snippet in result.output
+        assert "AttributeError" not in result.output
+        assert pyproject.read_text(encoding="utf-8") == content
+
+    def test_mod_conflict_exits_3(
+        self, cli_runner: CliRunner, project_with_config: Path
+    ) -> None:
+        result = cli_runner.invoke(
+            cli,
+            [
+                "--root",
+                str(project_with_config),
+                "mod",
+                "pkg.app",
+                "--depends-on",
+                "pkg.utils",
+                "--cannot-depend-on",
+                "pkg.utils",
+            ],
+        )
+        assert result.exit_code == 3, result.output
+        assert "Configuration Conflict" in result.output

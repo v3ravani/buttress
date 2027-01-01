@@ -895,8 +895,8 @@ class TestCliCheckExternal:
         assert str(pyproject) in rendered_output
 
     @pytest.mark.parametrize(
-        ("strict", "expected_exit_code"),
-        [(False, 0), (True, 1)],
+        ("strict", "expected_exit_code", "expected_passed"),
+        [(False, 0, True), (True, 1, False)],
         ids=["non-strict", "strict"],
     )
     def test_cli_check_external_json_preserves_passed_semantics(
@@ -904,6 +904,7 @@ class TestCliCheckExternal:
         tmp_path: Path,
         strict: bool,
         expected_exit_code: int,
+        expected_passed: bool,
     ) -> None:
         missing_import = "buttress_issue_49_uninstalled_probe"
         _create_external_check_project(tmp_path, f"import {missing_import}\n")
@@ -919,7 +920,7 @@ class TestCliCheckExternal:
 
         report = json.loads(result.output)
         assert result.exit_code == expected_exit_code
-        assert report["passed"] is False
+        assert report["passed"] is expected_passed
         assert report["undeclared_modules"] == []
         assert report["uninstalled_modules"] == [missing_import]
 

@@ -163,6 +163,30 @@ depth = 2
     assert "ancestors" not in contract
 
 
+def test_migrate_import_linter_ini_parses_optional_sibling_groups() -> None:
+    ini_content = """[importlinter]
+root_package = myapp
+
+[importlinter:contract:layers-rule]
+name = Tiers
+type = layers
+layers =
+    myapp.web
+    (myapp.api | myapp.worker)
+    (myapp.cache) | myapp.db
+    myapp.domain
+"""
+    layers_c = migrate_import_linter_ini(ini_content)["contracts"][0]
+
+    assert layers_c["layers"] == [
+        "myapp.web",
+        ["myapp.api", "myapp.worker"],
+        ["myapp.cache", "myapp.db"],
+        "myapp.domain",
+    ]
+    assert layers_c["optional_layers"] == ["myapp.api", "myapp.worker", "myapp.cache"]
+
+
 def test_migrate_import_linter_ini_keeps_every_ancestor_when_there_are_several() -> None:
     ini_content = """[importlinter]
 root_packages =
@@ -174,11 +198,23 @@ type = acyclic_siblings
 ancestors =
     myapp.api
     myapp.core
+    myapp.api
+ignore_imports =
+    myapp.api.a -> myapp.api.b
 """
-    contract = migrate_import_linter_ini(ini_content)["contracts"][0]
+    contracts = migrate_import_linter_ini(ini_content)["contracts"]
 
-    assert contract["parent_package"] == "myapp.api"
-    assert contract["ancestors"] == ["myapp.api", "myapp.core"]
+    assert [contract["parent_package"] for contract in contracts] == [
+        "myapp.api",
+        "myapp.core",
+    ]
+    assert [contract["name"] for contract in contracts] == [
+        "Siblings",
+        "Siblings (myapp.core)",
+    ]
+    assert all("ancestors" not in contract for contract in contracts)
+    assert all("_ancestors" not in contract for contract in contracts)
+    assert contracts[0]["ignore_imports"] is not contracts[1]["ignore_imports"]
 
 
 def test_migrate_tach_toml() -> None:

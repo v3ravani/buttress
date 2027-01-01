@@ -358,3 +358,66 @@ def test_cli_apply_interactive_confirmation_allows_unsafe(repo_with_violation: P
     assert "    import pkg.forbidden_module" in service_file.read_text(encoding="utf-8")
     # Post-fix verification returns exit 1 because lazy import still triggers the forbidden contract
     assert res.exit_code == 1
+
+
+def test_cli_fix_escapes_rich_markup_in_dynamic_values(repo_with_violation: Path) -> None:
+    """Bracketed proposal and verification text must render literally."""
+    from unittest.mock import Mock, patch
+
+    from buttress.remediation.models import (
+        FileEdit,
+        FixabilityStatus,
+        RemediationPlan,
+        RemediationProposal,
+        RemediationScope,
+        SafetyClassification,
+        VerificationStatus,
+    )
+
+    proposal = RemediationProposal(
+        proposal_id="p_markup",
+        finding_id="[finding-1]",
+        rule_id="r_markup",
+        rule_name="Rule [alpha]",
+        fixability=FixabilityStatus.AUTOMATIC,
+        safety=SafetyClassification.SAFE,
+        explanation="Keep [bold]literal[/bold] and [/tag] text",
+        file_path="src/[pkg]/service.py",
+        edits=(FileEdit(Path("src/pkg/service.py"), 1, 0, 1, 1, "", "x"),),
+    )
+    plan = RemediationPlan(
+        plan_id="plan_markup",
+        created_at=0.0,
+        scope=RemediationScope.PROJECT,
+        proposals=(proposal,),
+        conflicts=(),
+    )
+    record = Mock(tx_id="tx_[1]", modified_files=("src/[pkg]/service.py",))
+    verif = Mock(
+        status=VerificationStatus.FAILED,
+        message="Still [violation_remains] in [pkg]",
+        new_violations=(),
+    )
+
+    with (
+        patch("buttress.api.project.Project.evaluate_remediations", return_value=plan),
+        patch("buttress.api.project.Project.apply_remediations", return_value=(record, verif)),
+    ):
+        runner = CliRunner(env={"COLUMNS": "200"})
+        res_list = runner.invoke(cli, ["--root", str(repo_with_violation), "fix", "--list"])
+        res_preview = runner.invoke(
+            cli, ["--root", str(repo_with_violation), "fix", "--preview"]
+        )
+        res_apply = runner.invoke(
+            cli, ["--root", str(repo_with_violation), "fix", "--apply", "-y"]
+        )
+
+    assert res_list.exit_code == 0, res_list.output
+    assert "[finding-1]" in res_list.output
+    assert "[/tag]" in res_list.output
+    assert "src/[pkg]/service.py" in res_list.output
+    assert res_preview.exit_code == 0, res_preview.output
+    assert "[bold]literal[/bold]" in res_preview.output
+    assert res_apply.exit_code == 1, res_apply.output
+    assert "Verification Alert [failed]:" in res_apply.output
+    assert "[violation_remains]" in res_apply.output

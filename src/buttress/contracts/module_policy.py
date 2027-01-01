@@ -347,7 +347,10 @@ class ModulePolicyContract(BaseContract):
                             fingerprint=fp,
                         )
                     )
-                elif not sym and target_policy.exclusive_interface and tgt_node != target_policy.path:
+                elif target_policy.exclusive_interface and tgt_node != target_policy.path:
+                    rel_submodule = tgt_node[len(target_policy.path) + 1:] if tgt_node.startswith(f"{target_policy.path}.") else ""
+                    if tgt_node in target_policy.public_interface or (rel_submodule and rel_submodule in target_policy.public_interface):
+                        continue
                     fp = compute_finding_fingerprint(
                         rule_name=self.name,
                         contract_type=self.contract_type,

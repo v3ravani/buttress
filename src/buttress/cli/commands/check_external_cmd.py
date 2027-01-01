@@ -114,6 +114,8 @@ def check_external_cmd(
         strict_conditional=strict,
     )
 
+    failed = bool(check_result.undeclared_modules or (strict and check_result.uninstalled_modules))
+
     data = {
         "manifest_sources": check_result.manifest_sources,
         "declared_dependencies": check_result.declared_dependencies,
@@ -121,10 +123,8 @@ def check_external_cmd(
         "undeclared_modules": check_result.undeclared_modules,
         "uninstalled_modules": check_result.uninstalled_modules,
         "occurrences": check_result.occurrences,
-        "passed": not check_result.undeclared_modules and not check_result.uninstalled_modules,
+        "passed": not failed,
     }
-
-    failed = bool(check_result.undeclared_modules or (strict and check_result.uninstalled_modules))
 
     info_con = get_output_console(ctx, console)
 

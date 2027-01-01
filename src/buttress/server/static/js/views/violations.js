@@ -260,9 +260,11 @@ export async function renderViolations(container, { isStale }) {
     checkData = res;
 
     const all = [...(checkData.active_violations || []), ...(checkData.suppressed_violations || [])];
+    const previousRule = ruleEl.value || "all";
     const rules = Array.from(new Set(all.map((v) => v.rule_name))).sort();
     ruleEl.innerHTML = `<option value="all">All Rules (${rules.length})</option>` +
       rules.map((r) => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join("");
+    ruleEl.value = rules.includes(previousRule) ? previousRule : "all";
 
     renderTable();
     const initialId = selectedId ?? getFilteredList()[0]?.id;

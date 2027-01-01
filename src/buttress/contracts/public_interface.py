@@ -105,7 +105,10 @@ class PublicInterfaceContract(BaseContract):
                                 fingerprint=fp,
                             )
                         )
-                    elif not imported_sym and self.exclusive and target_node != self.module_path:
+                    elif self.exclusive and target_node != self.module_path:
+                        rel_submodule = target_node[len(self.module_path) + 1:] if target_node.startswith(f"{self.module_path}.") else ""
+                        if target_node in self.public_interface or (rel_submodule and rel_submodule in self.public_interface):
+                            continue
                         # Direct import of internal submodule when interface is exclusive
                         fp = compute_finding_fingerprint(
                             rule_name=self.name,

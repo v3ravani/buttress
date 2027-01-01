@@ -8,10 +8,64 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional
 
+from buttress.configuration.domain import DomainConfigDiscovery
 from buttress.configuration.loader import load_raw_toml
 from buttress.configuration.models import ButtressConfig
+from buttress.domain.exceptions import ConfigurationError
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.module import Project
+from buttress.utils.atomic_write import update_toml_transaction
+
+
+def _validate_and_get_target_dict(
+    raw_data: dict[str, Any],
+    config_path: Path,
+    *,
+    is_pyproject: bool,
+    create_missing: bool,
+) -> dict[str, Any]:
+    """Return the root buttress table, rejecting non-table [tool]/[tool.buttress] values."""
+    if not is_pyproject:
+        return raw_data
+
+    tool_section = raw_data.setdefault("tool", {}) if create_missing else raw_data.get("tool")
+    if tool_section is None:
+        return {}
+    if not isinstance(tool_section, dict):
+        raise ConfigurationError(
+            f"[tool] in '{config_path}' must be a TOML table.",
+            resource=str(config_path),
+            remediation="Set [tool] to a TOML table.",
+        )
+
+    buttress_section = (
+        tool_section.setdefault("buttress", {}) if create_missing else tool_section.get("buttress")
+    )
+    if buttress_section is None:
+        return {}
+    if not isinstance(buttress_section, dict):
+        raise ConfigurationError(
+            f"[tool.buttress] in '{config_path}' must be a TOML table.",
+            resource=str(config_path),
+            remediation="Set [tool.buttress] to a TOML table.",
+        )
+    return buttress_section
+
+
+def _discover_domain_module_paths(project_root: Path) -> set[str]:
+    """Return canonical module paths declared in decentralized domain.toml files."""
+    try:
+        domain_configs = DomainConfigDiscovery.discover_domains(project_root)
+    except ConfigurationError:
+        raise
+    except Exception:
+        return set()
+    return {
+        mod.path
+        for domain in domain_configs
+        for mod in domain.modules
+        if mod.path
+    }
 
 
 class SyncService:
@@ -71,46 +125,70 @@ class SyncService:
         proposals: dict[str, list[str]],
         *,
         dry_run: bool = False,
+        project_root: Optional[Path] = None,
     ) -> tuple[dict[str, list[str]], bool]:
         """Apply proposed dependencies back to configuration file."""
         if not config_path.is_file():
             return proposals, False
 
-        raw_data = load_raw_toml(config_path)
         is_pyproject = config_path.name == "pyproject.toml"
+        domain_owned_paths = _discover_domain_module_paths(project_root or config_path.parent)
 
-        target_dict = raw_data.setdefault("tool", {}).setdefault("buttress", {}) if is_pyproject else raw_data
+        def _compute_updated_modules(
+            raw_data: dict[str, Any],
+        ) -> tuple[list[dict[str, Any]], bool]:
+            target_dict = _validate_and_get_target_dict(
+                raw_data,
+                config_path,
+                is_pyproject=is_pyproject,
+                create_missing=False,
+            )
+            existing_modules = target_dict.get("modules", [])
+            changed = False
+            new_modules_list: list[dict[str, Any]] = []
+            seen_paths: set[str] = set()
 
-        existing_modules = target_dict.get("modules", [])
-        changed = False
-        new_modules_list: list[dict[str, Any]] = []
-        seen_paths: set[str] = set()
+            for mod_item in existing_modules:
+                if not isinstance(mod_item, dict):
+                    continue
+                path = mod_item.get("path")
+                entry = mod_item.copy()
+                if isinstance(path, str):
+                    seen_paths.add(path)
+                    if path in proposals:
+                        new_deps = proposals[path]
+                        old_deps = sorted(entry.get("depends_on", []))
+                        if old_deps != new_deps:
+                            entry["depends_on"] = new_deps
+                            changed = True
+                new_modules_list.append(entry)
 
-        for mod_item in existing_modules:
-            if not isinstance(mod_item, dict):
-                continue
-            path = mod_item.get("path")
-            entry = mod_item.copy()
-            if isinstance(path, str):
-                seen_paths.add(path)
-                if path in proposals:
-                    new_deps = proposals[path]
-                    old_deps = sorted(entry.get("depends_on", []))
-                    if old_deps != new_deps:
-                        entry["depends_on"] = new_deps
-                        changed = True
-            new_modules_list.append(entry)
+            for path, new_deps in sorted(proposals.items()):
+                if path not in seen_paths and path not in domain_owned_paths:
+                    new_modules_list.append({"path": path, "depends_on": new_deps})
+                    changed = True
 
-        for path, new_deps in sorted(proposals.items()):
-            if path not in seen_paths:
-                new_modules_list.append({"path": path, "depends_on": new_deps})
-                changed = True
+            return new_modules_list, changed
 
-        if changed and not dry_run:
-            from buttress.utils.atomic_write import atomic_write_toml
+        if dry_run:
+            raw_data = load_raw_toml(config_path)
+            _, changed = _compute_updated_modules(raw_data)
+            return proposals, changed
 
-            target_dict["modules"] = new_modules_list
-            atomic_write_toml(config_path, raw_data)
+        changed_flag = [False]
 
-        return proposals, changed
+        def _modify(raw_data: dict[str, Any]) -> None:
+            new_modules_list, changed = _compute_updated_modules(raw_data)
+            if changed:
+                target_dict = _validate_and_get_target_dict(
+                    raw_data,
+                    config_path,
+                    is_pyproject=is_pyproject,
+                    create_missing=True,
+                )
+                target_dict["modules"] = new_modules_list
+                changed_flag[0] = True
+
+        update_toml_transaction(config_path, _modify, skip_if_unchanged=True)
+        return proposals, changed_flag[0]
 
