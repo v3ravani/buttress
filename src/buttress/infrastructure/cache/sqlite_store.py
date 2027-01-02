@@ -86,6 +86,21 @@ class SqliteCacheStore:
         if drain_callback is not None:
             drain_callback(self)
 
+    def _decode_file_data(self, data_json: str) -> dict[str, Any]:
+        try:
+            data = json.loads(data_json)
+        except ValueError as exc:
+            raise CacheCorruptionError(
+                cache_file=str(self.db_path),
+                reason=f"Failed to read cached file analysis: {exc}",
+            ) from exc
+        if not isinstance(data, dict):
+            raise CacheCorruptionError(
+                cache_file=str(self.db_path),
+                reason="Expected a JSON object for cached file analysis",
+            )
+        return data
+
     @contextmanager
     def session(self, *, reserved: bool = False) -> Generator[None, None, None]:
         """Hold a per-thread SQLite connection, batch cache, and transaction across scan ops."""
@@ -108,10 +123,7 @@ class SqliteCacheStore:
                 "SELECT file_path, source_module, relative_path, content_hash, mtime, size_bytes, data_json FROM file_cache;"
             )
             for row in cur:
-                try:
-                    data = json.loads(row["data_json"])
-                except json.JSONDecodeError:
-                    continue
+                data = self._decode_file_data(row["data_json"])
                 key = (row["file_path"], row["source_module"], row["relative_path"])
                 preloaded[key] = CachedFileAnalysis(
                     file_path=row["file_path"],
@@ -289,7 +301,7 @@ class SqliteCacheStore:
             if not row:
                 return None
 
-            data = json.loads(row["data_json"])
+            data = self._decode_file_data(row["data_json"])
             return CachedFileAnalysis(
                 file_path=file_path,
                 source_module=row["source_module"],
@@ -301,7 +313,7 @@ class SqliteCacheStore:
                 suppressions=data.get("suppressions", []),
                 public_symbols=data.get("public_symbols", []),
             )
-        except (sqlite3.DatabaseError, json.JSONDecodeError) as exc:
+        except sqlite3.DatabaseError as exc:
             # A damaged cache must surface as corruption so CacheManager can
             # rebuild it, instead of looking like an ordinary cache miss.
             raise CacheCorruptionError(

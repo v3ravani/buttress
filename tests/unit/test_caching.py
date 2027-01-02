@@ -413,7 +413,11 @@ class TestCacheCorruptionRecovery:
         with pytest.raises(CacheCorruptionError):
             store.get_graph("snapshot")
 
-    def test_get_file_corrupt_json_raises_corruption_error(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("data_json", ["{not valid json", "[]", "null", "42", '"text"', "true"])
+    @pytest.mark.parametrize("read_path", ["get_file", "session"])
+    def test_invalid_file_json_raises_corruption_error(
+        self, tmp_path: Path, data_json: str, read_path: str
+    ) -> None:
         store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
         store.initialize()
 
@@ -422,13 +426,32 @@ class TestCacheCorruptionRecovery:
             "INSERT INTO file_cache"
             " (file_path, content_hash, mtime, size_bytes, data_json, updated_at)"
             " VALUES (?, ?, ?, ?, ?, ?);",
-            ("src/broken.py", "hash999", 100.0, 50, "{not valid json", 100.0),
+            ("src/broken.py", "hash999", 100.0, 50, data_json, 100.0),
         )
         conn.commit()
         conn.close()
 
         with pytest.raises(CacheCorruptionError):
-            store.get_file("src/broken.py", "hash999")
+            if read_path == "session":
+                with store.session():
+                    pytest.fail("Session preload accepted corrupt file data")
+            else:
+                store.get_file("src/broken.py", "hash999")
+        assert not store.has_active_sessions
+
+    def test_manager_rebuilds_corrupt_cache_on_session_entry(self, tmp_path: Path) -> None:
+        mgr = CacheManager(cache_dir=tmp_path, enabled=True)
+        path = Path("src/a.py")
+        mgr.put_cached_file(path, "h1", 1.0, 10, [], [])
+        conn = sqlite3.connect(tmp_path / "metadata.sqlite3")
+        conn.execute("UPDATE file_cache SET data_json = '[]'")
+        conn.commit()
+        conn.close()
+
+        with mgr.session():
+            assert mgr.get_cached_file(path, "h1") is None
+            mgr.put_cached_file(path, "h2", 2.0, 12, [], [])
+        assert mgr.get_cached_file(path, "h2") is not None
 
     def test_manager_recovers_when_file_table_is_dropped(self, tmp_path: Path) -> None:
         mgr = CacheManager(cache_dir=tmp_path, enabled=True)
