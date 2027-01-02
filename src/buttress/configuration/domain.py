@@ -20,6 +20,18 @@ from buttress.configuration.models import ModuleConfig
 from buttress.domain.exceptions import ConfigurationError
 
 
+def _canonicalize_module_path(module_prefix: Optional[str], path: str) -> str:
+    if not module_prefix or path in ("*", "**") or path == module_prefix or path.startswith(f"{module_prefix}."):
+        return path
+    return f"{module_prefix}.{path}"
+
+
+def _canonicalize_dependency(module_prefix: Optional[str], entry: str) -> str:
+    if module_prefix and entry.startswith(".") and entry.lstrip("."):
+        return f"{module_prefix}.{entry.lstrip('.')}"
+    return entry
+
+
 @dataclass(frozen=True)
 class DomainConfig:
     """Decentralized architecture domain configuration."""
@@ -33,13 +45,7 @@ class DomainConfig:
 
     def canonicalize_module_path(self, path: str) -> str:
         """Resolve local path to canonical dotted module path using module_prefix."""
-        if not self.module_prefix:
-            return path
-        if path == "*" or path == "**":
-            return path
-        if path.startswith(f"{self.module_prefix}."):
-            return path
-        return f"{self.module_prefix}.{path}"
+        return _canonicalize_module_path(self.module_prefix, path)
 
 
 class DomainConfigDiscovery:
@@ -94,22 +100,17 @@ class DomainConfigDiscovery:
 
         for m in raw_modules:
             local_path = m.get("path", "")
-            prefix = module_prefix or ""
-            canonical_path = f"{prefix}.{local_path}".strip(".") if prefix and not local_path.startswith(f"{prefix}.") else local_path
-
-            # Canonicalize depends_on (dot-prefixed paths are resolved relative to domain prefix)
-            canonical_depends = []
-            for dep in m.get("depends_on", []):
-                if prefix and dep.startswith(".") and dep.lstrip("."):
-                    canonical_depends.append(f"{prefix}.{dep.lstrip('.')}")
-                else:
-                    canonical_depends.append(dep)
+            canonical_path = _canonicalize_module_path(module_prefix, local_path)
+            canonical_depends = [_canonicalize_dependency(module_prefix, dep) for dep in m.get("depends_on", [])]
+            canonical_cannot_depend = [
+                _canonicalize_dependency(module_prefix, dep) for dep in m.get("cannot_depend_on", [])
+            ]
 
             module_configs.append(
                 ModuleConfig(
                     path=canonical_path,
                     depends_on=canonical_depends,
-                    cannot_depend_on=list(m.get("cannot_depend_on", [])),
+                    cannot_depend_on=canonical_cannot_depend,
                     visibility=list(m.get("visibility", ["*"])),
                     is_utility=m.get("utility", False),
                     is_unchecked=m.get("unchecked", False),
