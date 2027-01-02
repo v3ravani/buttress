@@ -154,8 +154,8 @@ def test_ineffective_declarative_contract_detector() -> None:
 def test_ineffective_protected_contract_detector() -> None:
     protected = ProtectedContract(
         name="DeadProtected",
-        packages=["nonexistent.pkg", "*"],
-        allowed_importers=["app.x", "*"],
+        packages=["nonexistent.pkg", "*", "**", "app", "app.a"],
+        allowed_importers=["app.x", "*", "**", "app", "app.a"],
     )
     warnings = ContractAnalyzer.detect_ineffective_contracts([protected], {"app.a"})
     assert len(warnings) == 2
