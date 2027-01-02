@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import re
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
@@ -40,10 +41,15 @@ class Suppression:
             return False
         today = current_date or date.today()
         try:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", self.expires):
+                raise ValueError("date must match YYYY-MM-DD")
             exp_date = date.fromisoformat(self.expires)
             return today > exp_date
-        except ValueError:
-            return False
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid suppression expiration date {self.expires!r}: "
+                "expected ISO date YYYY-MM-DD"
+            ) from exc
 
     def matches(self, finding: Finding) -> bool:
         """Check if this suppression applies to the given finding."""
