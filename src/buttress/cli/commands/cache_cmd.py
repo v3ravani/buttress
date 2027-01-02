@@ -33,8 +33,17 @@ def _resolve_cache_dir(ctx: ApplicationContext) -> None:
     resolve_project_configuration(ctx)
 
 
-def _assert_clear_target_is_safe(ctx: ApplicationContext, cache_dir: Path) -> Path:
-    """Refuse to recursively delete the project root, a filesystem root, or a home directory."""
+def _assert_clear_target_is_deletable(ctx: ApplicationContext, cache_dir: Path) -> Path:
+    """Refuse to recursively delete the project root, a filesystem root, or a home directory.
+
+    This is the second gate, not the containment check: a configured ``cache_dir``
+    is already confined by :func:`resolve_configured_cache_dir`, while an explicit
+    ``--cache-dir`` is a caller-supplied path that this deliberately allows.
+
+    The resolve-then-``rmtree`` window is a known TOCTOU: closing it needs
+    ``dir_fd``-relative removal or ``O_NOFOLLOW`` traversal, which is out of
+    scope for this fix.
+    """
     try:
         target = cache_dir.resolve(strict=False)
         project_root = ctx.project_root.resolve(strict=False)
@@ -122,7 +131,7 @@ def cache_status(ctx: ApplicationContext) -> None:
 def cache_clear(ctx: ApplicationContext, clear_all: bool) -> None:
     """Safely purge cached analysis artifacts."""
     _resolve_cache_dir(ctx)
-    cache_dir = _assert_clear_target_is_safe(ctx, ctx.cache_dir)
+    cache_dir = _assert_clear_target_is_deletable(ctx, ctx.cache_dir)
     info_con = get_output_console(ctx, console)
     if cache_dir.exists():
         try:

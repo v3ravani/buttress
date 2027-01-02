@@ -71,15 +71,19 @@ def test_in_project_cache_dir_still_works(tmp_path: Path) -> None:
     assert (root / "buttress.toml").is_file()
 
 
-@pytest.mark.parametrize(
-    "cache_dir",
-    ["../outside", "../../outside/cache", "/tmp/buttress-cache-outside"],
-)
+@pytest.mark.parametrize("case", ["traversal", "nested-traversal", "absolute"])
 def test_config_cache_dir_outside_the_project_is_rejected(
-    tmp_path: Path, cache_dir: str
+    tmp_path: Path, case: str
 ) -> None:
     root = tmp_path / "project"
     root.mkdir()
+    if case == "traversal":
+        # Built from tmp_path so the case stays absolute on Windows too.
+        cache_dir = "../outside"
+    elif case == "nested-traversal":
+        cache_dir = "../../outside/cache"
+    else:
+        cache_dir = str(tmp_path / "outside-cache")
     _write_project(root, cache_dir=cache_dir)
 
     with pytest.raises(ConfigurationError):
@@ -155,3 +159,32 @@ def test_cache_status_and_verify_use_the_contained_path(tmp_path: Path) -> None:
     verify = _invoke(root, "verify")
     assert verify.exit_code == 0, verify.output
     assert (root / "state" / "cache").is_dir()
+
+def test_environment_cache_dir_is_contained_too(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    _write_project(root)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep me", encoding="utf-8")
+    monkeypatch.setenv("BUTTRESS_CACHE_DIR", "../outside")
+
+    result = _invoke(root, "clear")
+
+    assert result.exit_code == 3, result.output
+    assert (outside / "keep.txt").is_file()
+
+
+@pytest.mark.parametrize("explicit", ["/", "~"])
+def test_explicit_cache_dir_at_root_or_home_is_refused(
+    tmp_path: Path, explicit: str
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    _write_project(root)
+    target = Path(explicit).expanduser()
+
+    result = _invoke(root, "clear", explicit_cache_dir=target)
+
+    assert result.exit_code == 3, result.output
+    assert target.exists()
