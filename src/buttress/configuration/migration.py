@@ -143,7 +143,9 @@ def migrate_import_linter_ini(ini_content: str) -> dict[str, Any]:
                 c_dict["source_modules"] = _parse_ini_list(sec["source_modules"])
             if "forbidden_modules" in sec:
                 c_dict["forbidden_modules"] = _parse_ini_list(sec["forbidden_modules"])
-            if "allow_indirect" in sec:
+            if "allow_indirect_imports" in sec:
+                c_dict["allow_indirect"] = sec.getboolean("allow_indirect_imports")
+            elif "allow_indirect" in sec:
                 c_dict["allow_indirect"] = sec.getboolean("allow_indirect")
 
         elif contract_type == "independence":
