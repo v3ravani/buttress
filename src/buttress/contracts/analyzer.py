@@ -31,52 +31,57 @@ class ContractAnalyzer:
     ) -> list[str]:
         """Identify logical contradictions across contracts and policies."""
         conflicts: list[str] = []
+        seen_conflicts: set[str] = set()
+
+        def add_conflict(message: str) -> None:
+            if message not in seen_conflicts:
+                seen_conflicts.add(message)
+                conflicts.append(message)
 
         # 1. Check conflicts within ModulePolicies (depends_on vs cannot_depend_on)
+        all_policies: list[ModulePolicy] = []
         for contract in contracts:
             if isinstance(contract, ModulePolicyContract):
-                for pol in contract.policies:
-                    for forbidden in pol.cannot_depend_on:
-                        for allowed in pol.depends_on:
-                            if allowed == forbidden or (allowed != "*" and fnmatch.fnmatchcase(allowed, forbidden)):
-                                conflicts.append(
-                                    f"Contradiction in module policy '{pol.path}': '{allowed}' is declared in both "
-                                    f"depends_on and cannot_depend_on."
-                                )
-
+                all_policies.extend(contract.policies)
         if module_policies:
-            for pol in module_policies:
-                for forbidden in pol.cannot_depend_on:
-                    for allowed in pol.depends_on:
-                        if allowed == forbidden or (allowed != "*" and fnmatch.fnmatchcase(allowed, forbidden)):
-                            conflicts.append(
-                                f"Contradiction in module policy '{pol.path}': '{allowed}' is declared in both "
-                                f"depends_on and cannot_depend_on."
-                            )
+            all_policies.extend(module_policies)
+
+        for pol in all_policies:
+            for forbidden in pol.cannot_depend_on:
+                for allowed in pol.depends_on:
+                    if allowed == forbidden or (allowed != "*" and fnmatch.fnmatchcase(allowed, forbidden)):
+                        add_conflict(
+                            f"Contradiction in module policy '{pol.path}': '{allowed}' is declared in both "
+                            f"depends_on and cannot_depend_on."
+                        )
 
         # 2. Check conflicts between LayersContract and ForbiddenContract
         layers_contracts = [c for c in contracts if isinstance(c, LayersContract)]
         forbidden_contracts = [c for c in contracts if isinstance(c, ForbiddenContract)]
 
         for l_c in layers_contracts:
-            # In a LayersContract, an earlier layer is permitted to import subsequent layers
-            for i, upper_layer in enumerate(l_c.layers):
-                for lower_layer in l_c.layers[i + 1 :]:
-                    # Check if any ForbiddenContract simultaneously forbids this upper -> lower dependency
-                    for f_c in forbidden_contracts:
-                        upper_forbidden = any(
-                            fnmatch.fnmatchcase(upper_layer, src) or fnmatch.fnmatchcase(src, upper_layer)
-                            for src in f_c.source_modules
-                        )
-                        lower_forbidden = any(
-                            fnmatch.fnmatchcase(lower_layer, tgt) or fnmatch.fnmatchcase(tgt, lower_layer)
-                            for tgt in f_c.forbidden_modules
-                        )
-                        if upper_forbidden and lower_forbidden:
-                            conflicts.append(
-                                f"Contradiction between Layers contract '{l_c.name}' and Forbidden contract '{f_c.name}': "
-                                f"'{upper_layer}' is ordered above '{lower_layer}' in layers, but explicitly forbidden in '{f_c.name}'."
-                            )
+            hierarchies = [l_c.layer_defs, *(dim.layer_defs for dim in l_c.dimension_defs)]
+            for layer_defs in hierarchies:
+                # In a LayersContract, an earlier layer is permitted to import subsequent layers
+                for i, upper_def in enumerate(layer_defs):
+                    for lower_def in layer_defs[i + 1 :]:
+                        for upper_layer in upper_def.modules:
+                            for lower_layer in lower_def.modules:
+                                # Check if any ForbiddenContract simultaneously forbids this upper -> lower dependency
+                                for f_c in forbidden_contracts:
+                                    upper_forbidden = any(
+                                        fnmatch.fnmatchcase(upper_layer, src) or fnmatch.fnmatchcase(src, upper_layer)
+                                        for src in f_c.source_modules
+                                    )
+                                    lower_forbidden = any(
+                                        fnmatch.fnmatchcase(lower_layer, tgt) or fnmatch.fnmatchcase(tgt, lower_layer)
+                                        for tgt in f_c.forbidden_modules
+                                    )
+                                    if upper_forbidden and lower_forbidden:
+                                        add_conflict(
+                                            f"Contradiction between Layers contract '{l_c.name}' and Forbidden contract '{f_c.name}': "
+                                            f"'{upper_layer}' is ordered above '{lower_layer}' in layers, but explicitly forbidden in '{f_c.name}'."
+                                        )
 
         # 3. Check duplicate forbidden contracts with conflicting severity
         seen_forbidden: dict[tuple[tuple[str, ...], tuple[str, ...]], BaseContract] = {}
@@ -85,7 +90,7 @@ class ContractAnalyzer:
             if key in seen_forbidden:
                 prev = seen_forbidden[key]
                 if prev.severity != f_c.severity:
-                    conflicts.append(
+                    add_conflict(
                         f"Conflicting severity between duplicate Forbidden contracts '{prev.name}' ({prev.severity.value}) "
                         f"and '{f_c.name}' ({f_c.severity.value}) for modules {key[0]} -> {key[1]}."
                     )

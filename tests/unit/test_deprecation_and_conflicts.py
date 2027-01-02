@@ -107,6 +107,42 @@ def test_conflict_detector_layers_vs_forbidden() -> None:
     assert "Contradiction between Layers contract 'LayerArch' and Forbidden contract" in conflicts[0]
 
 
+def test_conflict_detector_deduplicates_module_policies_and_checks_siblings_dimensions() -> None:
+    policy = ModulePolicy(
+        path="app.a",
+        depends_on=("app.b",),
+        cannot_depend_on=("app.b",),
+    )
+    policy_contract = ModulePolicyContract(policies=[policy])
+    sibling_layers = LayersContract(
+        name="SiblingArch",
+        layers=[["app.api", "app.cli"], "app.db"],
+    )
+    dimensional_layers = LayersContract(
+        name="DimArch",
+        dimensions={"technical": ["app.web", "app.infra"]},
+    )
+    forbidden_api_db = ForbiddenContract(
+        name="NoApiToDb",
+        source_modules=["app.api"],
+        forbidden_modules=["app.db"],
+    )
+    forbidden_web_infra = ForbiddenContract(
+        name="NoWebToInfra",
+        source_modules=["app.web"],
+        forbidden_modules=["app.infra"],
+    )
+
+    conflicts = ContractAnalyzer.detect_conflicts(
+        contracts=[policy_contract, sibling_layers, dimensional_layers, forbidden_api_db, forbidden_web_infra],
+        module_policies=[policy],
+    )
+    policy_msgs = [c for c in conflicts if "Contradiction in module policy 'app.a'" in c]
+    assert len(policy_msgs) == 1
+    assert any("SiblingArch" in c and "app.api" in c and "app.db" in c for c in conflicts)
+    assert any("DimArch" in c and "app.web" in c and "app.infra" in c for c in conflicts)
+
+
 def test_ineffective_contract_detector() -> None:
     forbidden = ForbiddenContract(
         name="DeadContract",
