@@ -74,10 +74,23 @@ allow_indirect = True
     assert forbidden_c["forbidden_modules"] == ["myapp.infrastructure"]
     assert forbidden_c["allow_indirect"] is True
 
+    toml_text = render_to_toml_string(migrated)
+    assert "[tool.buttress]" in toml_text
+    assert "project_packages" in toml_text
 
-@pytest.mark.parametrize("option", ["allow_indirect_imports", "allow_indirect"])
-def test_migrate_import_linter_ini_allow_indirect_imports(option: str) -> None:
-    ini = chr(10).join(
+
+@pytest.mark.parametrize(
+    ("option", "value", "expected"),
+    [
+        ("allow_indirect_imports", "True", True),
+        ("allow_indirect_imports", "False", False),
+        ("allow_indirect", "True", True),
+    ],
+)
+def test_migrate_import_linter_ini_allow_indirect_imports(
+    option: str, value: str, expected: bool
+) -> None:
+    ini = "\n".join(
         [
             "[importlinter]",
             "root_package = app",
@@ -89,15 +102,32 @@ def test_migrate_import_linter_ini_allow_indirect_imports(option: str) -> None:
             "    app.a",
             "forbidden_modules =",
             "    app.b",
-            f"{option} = True",
+            f"{option} = {value}",
         ]
     )
     contract = migrate_import_linter_ini(ini)["contracts"][0]
-    assert contract["allow_indirect"] is True
+    assert contract["allow_indirect"] is expected
 
-    toml_text = render_to_toml_string(migrated)
-    assert "[tool.buttress]" in toml_text
-    assert "project_packages" in toml_text
+
+def test_migrate_import_linter_ini_allow_indirect_imports_precedence() -> None:
+    ini = "\n".join(
+        [
+            "[importlinter]",
+            "root_package = app",
+            "",
+            "[importlinter:contract:f]",
+            "name = F",
+            "type = forbidden",
+            "source_modules =",
+            "    app.a",
+            "forbidden_modules =",
+            "    app.b",
+            "allow_indirect_imports = False",
+            "allow_indirect = True",
+        ]
+    )
+    contract = migrate_import_linter_ini(ini)["contracts"][0]
+    assert contract["allow_indirect"] is False
 
 
 def test_migrate_import_linter_ini_keeps_a_percent_in_a_contract_name() -> None:
