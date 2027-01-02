@@ -129,6 +129,26 @@ mypy = "^1.0.0"
         assert "urllib3" in deps.production
         assert "click" in deps.production
 
+    @pytest.mark.parametrize(
+        ("directive", "filename"),
+        [
+            ('-r "base #1.txt"', "base #1.txt"),
+            ("--requirement 'base #1.txt' # note", "base #1.txt"),
+            ('--requirement="base #1.txt" # note', "base #1.txt"),
+            ("-r base.txt # note", "base.txt"),
+        ],
+    )
+    def test_requirement_include_filename_and_comment(
+        self, tmp_path: Path, directive: str, filename: str
+    ) -> None:
+        (tmp_path / filename).write_text("click\n", encoding="utf-8")
+        manifest = tmp_path / "requirements.txt"
+        manifest.write_text(f"{directive}\n", encoding="utf-8")
+
+        deps = ManifestParser(tmp_path).parse_requirements_file(manifest)
+
+        assert deps.production == {"click"}
+
     def test_parse_requirements_file_rejects_nested_traversal_outside_workspace(
         self, tmp_path: Path
     ) -> None:

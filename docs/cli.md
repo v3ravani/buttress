@@ -91,6 +91,9 @@ buttress check-external --include-optional
 buttress check-external --manifest requirements.txt -f json -o external_deps.json
 ```
 Undeclared dependencies fail in both modes. Uninstalled imports are reported but are non-fatal by default; `--strict` makes them fail with exit code `1`. JSON `"passed"` matches the exit code: it is `true` when the run exits `0`, including a non-strict run that only reports uninstalled imports, and `false` when the run exits `1`.
+In a requirements file, `-r "base #1.txt" # shared` includes `base #1.txt`. Only the trailing
+`# shared` is a comment. Single quotes and `--requirement` work the same way.
+
 Requirements files with a word such as `dev`, `test`, `ci`, or `tox` in their name (for example
 `requirements-dev.txt`, but not `requirements-latest.txt`) declare development dependencies, which
 are considered with `--include-dev`.
