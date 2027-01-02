@@ -249,6 +249,7 @@ class TestHelpAndAboutMetadataEndpoints:
         self, temp_toml_server: tuple[ButtressServer, str, Path]
     ) -> None:
         import json
+
         from buttress.server.api.metadata import _serialize_param, get_cli_reference
 
         _, base_url, _ = temp_toml_server

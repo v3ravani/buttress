@@ -12,7 +12,9 @@ from typing import Any, Optional
 import click
 
 try:
-    from click._utils import UNSET as _CLICK_UNSET
+    from click._utils import UNSET as _CLICK_UNSET_RAW
+
+    _CLICK_UNSET: Any = _CLICK_UNSET_RAW
 except ImportError:
     _CLICK_UNSET = getattr(click, "UNSET", None)
 
