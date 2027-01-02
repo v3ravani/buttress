@@ -36,6 +36,7 @@ export async function renderBaselines(container, { isStale }) {
   let statusData = null;
   let diffData = null;
   let activeTab = "drift";
+  let loadSeq = 0;
   let activeBaselineFile = store.get().project?.baseline_file || "baseline file";
 
   function renderContent() {
@@ -44,10 +45,19 @@ export async function renderBaselines(container, { isStale }) {
 
     if (activeTab === "drift") {
       const newViolations = (diffData?.new_violations || []).filter(
-        (v) => !q || (v.rule_name || "").toLowerCase().includes(q) || (v.source || "").toLowerCase().includes(q)
+        (v) =>
+          !q ||
+          (v.rule_name || "").toLowerCase().includes(q) ||
+          (v.source || "").toLowerCase().includes(q) ||
+          (v.target || "").toLowerCase().includes(q) ||
+          (v.message || "").toLowerCase().includes(q)
       );
       const resolved = (diffData?.resolved_entries || []).filter(
-        (e) => !q || (e.rule_name || "").toLowerCase().includes(q) || (e.source_module || "").toLowerCase().includes(q)
+        (e) =>
+          !q ||
+          (e.rule_name || "").toLowerCase().includes(q) ||
+          (e.source_module || "").toLowerCase().includes(q) ||
+          (e.target_module || "").toLowerCase().includes(q)
       );
 
       if (newViolations.length === 0 && resolved.length === 0) {
@@ -149,10 +159,13 @@ export async function renderBaselines(container, { isStale }) {
   }
 
   async function loadAll() {
+    const seq = ++loadSeq;
     const kpiRegion = document.getElementById("baseline-kpi-region");
     try {
-      [statusData, diffData] = await Promise.all([API.getBaseline(), API.getBaselineDiff()]);
-      if (isStale()) return;
+      const [status, diff] = await Promise.all([API.getBaseline(), API.getBaselineDiff()]);
+      if (isStale() || seq !== loadSeq) return;
+      statusData = status;
+      diffData = diff;
 
       const baselineFileLabel = statusData.baseline_file || store.get().project?.baseline_file || "baseline file";
       activeBaselineFile = baselineFileLabel;
@@ -200,6 +213,7 @@ export async function renderBaselines(container, { isStale }) {
 
       renderContent();
     } catch (err) {
+      if (isStale() || seq !== loadSeq) return;
       kpiRegion.innerHTML = `<div class="panel panel-body text-err">${escapeHtml(err.message)}</div>`;
     }
   }
