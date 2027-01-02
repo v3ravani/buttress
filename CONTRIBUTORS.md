@@ -32,6 +32,7 @@ Please follow these rules when updating this file:
 - [gagankishoreint-glitch](https://github.com/gagankishoreint-glitch)
 - [gauravkangale](https://github.com/gauravkangale)
 - [grvd5678](https://github.com/grvd5678)
+- [hcyinnn](https://github.com/hcyinnn)
 - [HumaaKhann](https://github.com/HumaaKhann)
 - [ishannkc](https://github.com/ishannkc)
 - [jay23606](https://github.com/jay23606)
