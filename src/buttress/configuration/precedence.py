@@ -21,6 +21,7 @@ from buttress.configuration.loader import apply_env_overrides, load_config
 from buttress.configuration.models import ButtressConfig
 from buttress.configuration.validator import validate_configuration_semantics
 from buttress.domain.exceptions import ConfigurationError
+from buttress.utils.path_utils import resolve_configured_path
 
 
 def resolve_project_configuration(
@@ -73,13 +74,15 @@ def resolve_project_configuration(
                     rels.append(resolved_r.as_posix())
         config.source_roots = rels
 
+    # Auto-discovered roots are checked too, because a discovered 'src' can be a symlink
+    source_paths = [
+        resolve_configured_path(r, setting_name="source_roots", project_root=context.project_root)
+        for r in config.source_roots
+    ]
+
     # If project_packages not configured, discover them from source roots
     if not config.project_packages:
-        s_paths = [
-            context.project_root / r if r != "." else context.project_root
-            for r in config.source_roots
-        ]
-        config.project_packages = discover_project_packages(s_paths)
+        config.project_packages = discover_project_packages(source_paths)
 
     # Discover decentralized domain configurations if present
     try:

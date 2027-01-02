@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from buttress.domain.exceptions import SecurityTraversalError
+from buttress.domain.exceptions import ConfigurationError, SecurityTraversalError
 from buttress.domain.module import ModuleId
 
 
@@ -92,6 +92,28 @@ def validate_safe_path(target_path: Path | str, base_dir: Path | str) -> Path:
     """Validate that target_path does not escape base_dir, raising SecurityTraversalError if breached."""
     target, _ = _resolve_contained_paths(target_path, base_dir)
     return target
+
+
+def resolve_configured_path(
+    configured_path: str,
+    *,
+    setting_name: str,
+    project_root: Path,
+    base_dir: Path | None = None,
+) -> Path:
+    """Resolve a path from project configuration, rejecting it if it leaves project_root.
+
+    Relative paths start at base_dir, which defaults to project_root. Symlinks are followed
+    before the check, so a link inside the project cannot point a setting outside it.
+    """
+    try:
+        return validate_safe_path((base_dir or project_root) / configured_path, project_root)
+    except (SecurityTraversalError, ValueError) as exc:
+        raise ConfigurationError(
+            f"Setting '{setting_name}' path '{configured_path}' must stay within project root '{project_root}'.",
+            resource=configured_path,
+            remediation="Use a relative path inside the project repository.",
+        ) from exc
 
 
 def path_to_module_id(file_path: Path | str, source_root: Path | str) -> ModuleId:
