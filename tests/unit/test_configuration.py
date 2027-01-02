@@ -798,3 +798,15 @@ def test_patch_toml_matches_whitespace_padded_table_headers() -> None:
             "buttress": {"strict": False},
         },
     }
+@pytest.mark.parametrize(
+    ("explicit", "configured", "expected"),
+    [(False, True, False), (True, False, True), (None, True, True), (None, False, False)],
+)
+def test_context_strict_precedence(
+    tmp_path: Path, explicit: bool | None, configured: bool, expected: bool
+) -> None:
+    (tmp_path / "buttress.toml").write_text(f"strict = {str(configured).lower()}\n", encoding="utf-8")
+    context = ApplicationContext(project_root=tmp_path, strict=explicit)
+    config, _ = resolve_project_configuration(context)
+    assert context.strict is expected
+    assert config.strict is configured
