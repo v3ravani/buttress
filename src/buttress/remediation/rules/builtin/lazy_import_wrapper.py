@@ -14,6 +14,7 @@ from buttress.remediation.models import (
     RemediationProposal,
     SafetyClassification,
 )
+from buttress.remediation.rules.ast_utils import is_top_level_import
 from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
@@ -254,11 +255,6 @@ class LazyImportWrapperRule(BaseRemediationRule):
     supported_capabilities = ("forbidden_dependencies", "allowed_dependencies", "restricted_imports", "module_ownership")
     safety = SafetyClassification.POTENTIAL_SIDE_EFFECTS
 
-    @staticmethod
-    def _is_top_level_import(tree: ast.Module, import_node: ast.stmt) -> bool:
-        """Return True only when import_node sits directly in module top-level body."""
-        return import_node in tree.body
-
     def can_remediate(self, finding: Finding, context: Any = None) -> bool:
         full_path, source = self._get_file_and_source(finding, context)
         if not full_path or not source or not finding.location:
@@ -275,7 +271,7 @@ class LazyImportWrapperRule(BaseRemediationRule):
             target_module=finding.target_module,
             message=finding.message,
         )
-        if not node or not target_sym or not self._is_top_level_import(tree, node):
+        if not node or not target_sym or not is_top_level_import(tree, node):
             return False
 
         finder = FunctionUsageFinder(target_sym)
@@ -339,7 +335,7 @@ class LazyImportWrapperRule(BaseRemediationRule):
                 fixability=FixabilityStatus.MANUAL,
                 explanation="Cannot safely determine imported symbol to defer.",
             )
-        if not self._is_top_level_import(tree, node):
+        if not is_top_level_import(tree, node):
             return RemediationProposal(
                 proposal_id=f"prop_{finding.id}",
                 finding_id=finding.id,

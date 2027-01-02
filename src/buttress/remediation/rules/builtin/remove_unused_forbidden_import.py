@@ -13,7 +13,7 @@ from buttress.remediation.models import (
     RemediationProposal,
     SafetyClassification,
 )
-from buttress.remediation.rules.ast_utils import analyze_symbol_usage
+from buttress.remediation.rules.ast_utils import analyze_symbol_usage, is_top_level_import
 from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
@@ -44,7 +44,7 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
             target_module=finding.target_module,
             message=finding.message,
         )
-        if not node or not target_sym or target_sym == "*":
+        if not node or not target_sym or target_sym == "*" or not is_top_level_import(tree, node):
             return False
 
         usage = analyze_symbol_usage(tree, target_sym)
@@ -111,6 +111,19 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
                 rule_name=self.name,
                 fixability=FixabilityStatus.MANUAL,
                 explanation="Wildcard import ('*') cannot be proven unused statically and cannot be automatically removed.",
+            )
+
+        if not is_top_level_import(tree, node):
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.MANUAL,
+                explanation=(
+                    "Import is nested inside a conditional block or local scope. "
+                    "Removing it could change runtime behaviour, so review it manually."
+                ),
             )
 
         usage = analyze_symbol_usage(tree, target_sym)

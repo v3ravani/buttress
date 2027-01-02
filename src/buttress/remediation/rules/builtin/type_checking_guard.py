@@ -13,7 +13,7 @@ from buttress.remediation.models import (
     RemediationProposal,
     SafetyClassification,
 )
-from buttress.remediation.rules.ast_utils import analyze_symbol_usage
+from buttress.remediation.rules.ast_utils import analyze_symbol_usage, is_top_level_import
 from buttress.remediation.rules.base import BaseRemediationRule
 from buttress.remediation.transformer import SourceCodeTransformer
 
@@ -55,7 +55,7 @@ class WrapTypeCheckingGuardRule(BaseRemediationRule):
             target_module=finding.target_module,
             message=finding.message,
         )
-        if not node or not target_sym or self._is_inside_type_checking(tree, node):
+        if not node or not target_sym or not is_top_level_import(tree, node):
             return False
 
         usage = analyze_symbol_usage(tree, target_sym)
@@ -115,6 +115,24 @@ class WrapTypeCheckingGuardRule(BaseRemediationRule):
                 explanation="Cannot safely determine imported symbol to guard.",
             )
 
+        if not is_top_level_import(tree, node):
+            explanation = (
+                "Import statement is already inside an 'if TYPE_CHECKING:' guard block."
+                if self._is_inside_type_checking(tree, node)
+                else (
+                    "Import is nested inside a conditional block or local scope. "
+                    "Moving it could change runtime behaviour, so review it manually."
+                )
+            )
+            return RemediationProposal(
+                proposal_id=f"prop_{finding.id}",
+                finding_id=finding.id,
+                rule_id=self.rule_id,
+                rule_name=self.name,
+                fixability=FixabilityStatus.MANUAL,
+                explanation=explanation,
+            )
+
         usage = analyze_symbol_usage(tree, target_sym)
         if usage.runtime_references > 0:
             return RemediationProposal(
@@ -137,16 +155,6 @@ class WrapTypeCheckingGuardRule(BaseRemediationRule):
                 rule_name=self.name,
                 fixability=FixabilityStatus.MANUAL,
                 explanation=f"Symbol '{target_sym}' is not referenced in annotations; consider removing it.",
-            )
-
-        if self._is_inside_type_checking(tree, node):
-            return RemediationProposal(
-                proposal_id=f"prop_{finding.id}",
-                finding_id=finding.id,
-                rule_id=self.rule_id,
-                rule_name=self.name,
-                fixability=FixabilityStatus.MANUAL,
-                explanation="Import statement is already inside an 'if TYPE_CHECKING:' guard block.",
             )
 
         rel_path = finding.location.file_path
