@@ -70,12 +70,74 @@ AI coding assistants and LLMs may be used when contributing to Buttress, provide
 
 ---
 
+## Contribution & Pull Request Guidelines
+
+To keep reviews fair, predictable, and manageable for everyone, please follow these guidelines when requesting issues and submitting pull requests.
+
+### A. Maximum Pending PR Limit
+
+- Each contributor may have a **maximum of 2 pending pull requests** open at any given time.
+- **All open PRs count** toward this limit — including PRs awaiting initial review, awaiting requested changes, or waiting to be merged.
+- Get at least one existing PR merged or closed before opening additional PRs.
+- Do not open duplicate PRs for the same issue.
+
+### B. Issue Assignment — FCFS
+
+- Issues are assigned on a **First Come, First Served (FCFS)** basis.
+- Request assignment by commenting on the issue before starting work.
+- **Wait until a maintainer officially assigns the issue** to you (it will also receive the `assigned` label automatically) before beginning implementation.
+- Do not start working on issues assigned to someone else.
+- Do not submit PRs for unassigned issues without prior maintainer approval.
+
+### C. Program Participation
+
+If you are participating in an open-source program, please mention it in your assignment request comment. Examples include:
+
+- `WoCS`
+- `WoC-27`
+- `SWoC27`
+- Other open-source programs
+- `None` (if you are not participating in any program)
+
+Program participation is **optional** — contributors do not need to belong to any program to contribute to Buttress.
+
+### D. Assignment Request Comment
+
+Keep your assignment request comment natural, concise, and informative. Please include:
+
+- A brief introduction.
+- Your understanding of the issue.
+- Your proposed approach to solving it.
+- Your open-source program name (or `None`).
+
+### E. 48-Hour Rule
+
+- Aim to submit your pull request within **48 hours** of official issue assignment.
+- If you need more time, leave a brief progress update or ask the maintainer for an extension **before** the 48-hour mark.
+- An automated reminder may be posted after 48 hours if no corresponding PR has been opened yet.
+- If no PR, progress update, or communication is received within 48 hours, a maintainer **may** unassign the issue so others can pick it up.
+- Maintainers can grant extensions when appropriate — unassignment is always a maintainer decision, never an automatic penalty.
+
+### F. Pull Request Requirements
+
+- Reference the corresponding issue in your PR description (for example, `Fixes #<issue-number>`).
+- Include a clear explanation of the implementation and reasoning.
+- List the exact testing and verification commands you ran.
+- Follow existing coding standards and [Verification & Quality Standards](#verification--quality-standards).
+- Keep changes tightly scoped — avoid unrelated modifications.
+- Ensure CI checks pass before requesting a final review.
+- Do not open duplicate PRs.
+
+---
+
 ## Pull Request Process
+
+Follow the [Contribution & Pull Request Guidelines](#contribution--pull-request-guidelines) above, then:
 
 1. Fork or branch from `main` using a descriptive branch name (`fix/...`, `feat/...`, `docs/...`).
 2. Add focused unit/integration tests for bug fixes and new capabilities.
 3. Ensure `ruff`, `mypy`, and `pytest` pass cleanly and update `CHANGELOG.md` where applicable.
-4. Fill out the PR body template in full and link any related GitHub issue (`Fixes #<id>`).
+4. Fill out [`.github/pull_request_template.md`](.github/pull_request_template.md) in full.
 
 ---
 
@@ -92,11 +154,8 @@ Each subsection below notes whether a guideline is an **official WOCS requiremen
 
 *Buttress workflow:*
 
-- Browse open issues labelled `wocs` on GitHub.
-- Choose an issue matching your experience.
-- Comment on the issue to request assignment.
-- Wait for maintainer or mentor approval before starting.
-- Avoid working on already assigned issues without permission.
+- Browse open issues labelled `wocs` on GitHub and choose one matching your experience.
+- Follow the [FCFS issue assignment](#b-issue-assignment--fcfs), [program participation](#c-program-participation), [assignment request comment](#d-assignment-request-comment), and [48-hour rule](#e-48-hour-rule) guidelines before starting work.
 
 ### Difficulty Levels and Points
 
