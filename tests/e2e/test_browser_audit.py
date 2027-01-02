@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 
 pytest.importorskip("playwright", reason="playwright is required for live browser E2E tests")
-from playwright.sync_api import Browser, Route, expect, sync_playwright
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 from buttress.api.project import Project
 from buttress.server.server import ButtressServer
@@ -2466,3 +2466,235 @@ max_count = 5
             assert page_errors == []
         finally:
             ctx.close()
+
+
+class TestStaleAsyncResponsesIssue320:
+    """Regression tests for #320: late responses must never overwrite newer UI state."""
+
+    ERROR_BODY = {"error": {"code": "ERR", "message": "Late failure"}}
+
+    @pytest.fixture
+    def page(self, browser: Browser) -> Generator[Page, None, None]:
+        """Fresh page per test that also fails on uncaught JavaScript errors."""
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        page_errors: list[str] = []
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+        yield page
+        context.close()
+        assert page_errors == []
+
+    @staticmethod
+    def _hold(page: Page, pattern: str, method: str = "GET") -> list[Route]:
+        """Intercept matching requests and keep them pending until the test resolves them."""
+        held: list[Route] = []
+
+        def handler(route: Route) -> None:
+            if route.request.method == method:
+                held.append(route)
+            else:
+                route.fallback()
+
+        page.route(pattern, handler)
+        return held
+
+    @staticmethod
+    def _wait_held(page: Page, held: list[Route], count: int) -> None:
+        for _ in range(500):
+            if len(held) >= count:
+                return
+            page.wait_for_timeout(10)
+        pytest.fail(f"Expected {count} held request(s), got {len(held)}")
+
+    @staticmethod
+    def _deliver(page: Page, route: Route, payload: object, status: int = 200) -> None:
+        """Resolve a held request and let the page process the response."""
+        with page.expect_response(lambda res: res.request == route.request):
+            route.fulfill(status=status, json=payload)
+        page.wait_for_timeout(150)
+
+    @pytest.mark.parametrize("status", [200, 500])
+    @pytest.mark.parametrize(
+        ("tab", "endpoint"), [("help", "**/api/v1/help/cli"), ("about", "**/api/v1/about")]
+    )
+    def test_settings_late_tab_response_keeps_active_tab(
+        self,
+        audit_project: tuple[ButtressServer, str, Path],
+        page: Page,
+        tab: str,
+        endpoint: str,
+        status: int,
+    ) -> None:
+        _, url, _ = audit_project
+        page.goto(f"{url}#settings", wait_until="networkidle")
+        held = self._hold(page, endpoint)
+        page.click(f"[data-set-tab='{tab}']")
+        self._wait_held(page, held, 1)
+        page.click("[data-set-tab='analysis']")
+        expect(page.locator("#set-strict")).to_be_visible()
+
+        self._deliver(page, held[0], {} if status == 200 else self.ERROR_BODY, status)
+
+        expect(page.locator("#set-strict")).to_be_visible()
+        expect(page.locator("#settings-panel-host")).not_to_contain_text("Late failure")
+
+    def test_settings_failed_save_is_ignored_after_leaving_view(
+        self, audit_project: tuple[ButtressServer, str, Path], page: Page
+    ) -> None:
+        _, url, _ = audit_project
+        page.goto(f"{url}#settings", wait_until="networkidle")
+        held = self._hold(page, "**/api/v1/settings", method="PUT")
+        page.fill("#set-cache-dir", "custom-cache")
+        page.click("#btn-settings-save")
+        self._wait_held(page, held, 1)
+        page.click(".nav-item[data-view='reports']")
+        expect(page.locator("#view-reports")).to_be_visible()
+
+        self._deliver(page, held[0], self.ERROR_BODY, 400)
+
+        # Immediate check: a retrying expect() would pass once the toast auto-dismissed.
+        assert page.locator("#toast-region .toast").count() == 0
+
+    @pytest.mark.parametrize("status", [200, 500])
+    def test_baselines_older_load_does_not_overwrite_newer_load(
+        self, audit_project: tuple[ButtressServer, str, Path], page: Page, status: int
+    ) -> None:
+        _, url, _ = audit_project
+
+        def diff(rule: str) -> dict[str, object]:
+            return {
+                "has_drift": True,
+                "new_violations_count": 1,
+                "new_violations": [{"rule_name": rule, "source": "app.a", "target": "app.b"}],
+                "resolved_entries": [],
+            }
+
+        held = self._hold(page, "**/api/v1/baseline/diff")
+        page.route(
+            "**/api/v1/baseline",
+            lambda route: route.fulfill(json={"exists": True, "count": 1, "entries": []}),
+        )
+        page.goto(f"{url}#baselines")
+        self._wait_held(page, held, 1)
+        page.click("#btn-snapshot-baseline")
+        page.click("#confirm-modal-accept")
+        self._wait_held(page, held, 2)
+
+        self._deliver(page, held[1], diff("NewerRule"))
+        expect(page.locator("#baseline-tab-content")).to_contain_text("NewerRule")
+        self._deliver(
+            page, held[0], diff("OlderRule") if status == 200 else self.ERROR_BODY, status
+        )
+
+        # Re-filtering re-renders from view state, so this also proves the state was not replaced.
+        page.fill("#baseline-search", "rule")
+        expect(page.locator("#baseline-tab-content")).to_contain_text("NewerRule")
+        expect(page.locator("#baseline-tab-content")).not_to_contain_text("OlderRule")
+        expect(page.locator("#baseline-kpi-region")).not_to_contain_text("Late failure")
+
+    @pytest.mark.parametrize(
+        ("query", "expected_rule"),
+        [
+            ("app.db", "NewRule"),
+            ("bypasses facade", "NewRule"),
+            ("app.legacy", "ResolvedRule"),
+        ],
+    )
+    def test_baselines_drift_filter_matches_target_and_message(
+        self,
+        audit_project: tuple[ButtressServer, str, Path],
+        page: Page,
+        query: str,
+        expected_rule: str,
+    ) -> None:
+        _, url, _ = audit_project
+        page.route(
+            "**/api/v1/baseline/diff",
+            lambda route: route.fulfill(
+                json={
+                    "new_violations": [
+                        {
+                            "rule_name": "NewRule",
+                            "source": "app.web",
+                            "target": "app.db",
+                            "message": "Import bypasses facade",
+                        }
+                    ],
+                    "resolved_entries": [
+                        {
+                            "rule_name": "ResolvedRule",
+                            "source_module": "app.jobs",
+                            "target_module": "app.legacy",
+                        }
+                    ],
+                }
+            ),
+        )
+        page.goto(f"{url}#baselines", wait_until="networkidle")
+        rows = page.locator("#baseline-tab-content tbody tr")
+        expect(rows).to_have_count(2)
+
+        page.fill("#baseline-search", query)
+
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text(expected_rule)
+
+    @pytest.mark.parametrize("status", [200, 500])
+    def test_contract_audit_older_response_does_not_overwrite_newer(
+        self, audit_project: tuple[ButtressServer, str, Path], page: Page, status: int
+    ) -> None:
+        _, url, _ = audit_project
+        page.goto(f"{url}#contracts", wait_until="networkidle")
+        held = self._hold(page, "**/api/v1/contracts/audit")
+        page.click("#btn-audit-contracts")
+        page.click("#btn-audit-contracts")
+        self._wait_held(page, held, 2)
+        panel = page.locator("#contracts-audit-panel")
+
+        self._deliver(page, held[1], {"healthy": True, "total_contracts": 22})
+        expect(panel).to_contain_text("22 active")
+        older = {"healthy": True, "total_contracts": 11} if status == 200 else self.ERROR_BODY
+        self._deliver(page, held[0], older, status)
+
+        expect(panel).to_contain_text("22 active")
+
+    def test_global_search_older_failure_keeps_newer_results(
+        self, audit_project: tuple[ButtressServer, str, Path], page: Page
+    ) -> None:
+        _, url, _ = audit_project
+        page.goto(f"{url}#settings", wait_until="networkidle")
+        held = self._hold(page, "**/api/v1/contracts")
+        page.fill("#global-search-input", "core")
+        self._wait_held(page, held, 1)
+        page.fill("#global-search-input", "core layering")
+        self._wait_held(page, held, 2)
+        dropdown = page.locator("#global-search-results")
+
+        self._deliver(
+            page, held[1], {"contracts": [{"name": "Core Layering", "type": "layers"}]}
+        )
+        expect(dropdown).to_contain_text("Core Layering")
+        self._deliver(page, held[0], self.ERROR_BODY, 500)
+
+        expect(dropdown).to_be_visible()
+
+    @pytest.mark.parametrize("start_view", ["reports", "contracts"])
+    def test_global_search_contract_opens_filtered_contracts_view_once(
+        self, audit_project: tuple[ButtressServer, str, Path], page: Page, start_view: str
+    ) -> None:
+        _, url, _ = audit_project
+        page.goto(f"{url}#{start_view}", wait_until="networkidle")
+        page.fill("#global-search-input", "core layering")
+        page.click("#global-search-results [data-action='contract']")
+
+        rows = page.locator("#contracts-list tbody tr")
+        expect(page.locator("#contract-search-input")).to_have_value("Core Layering")
+        expect(rows).to_have_count(1)
+        expect(rows).to_contain_text("Core Layering")
+
+        # The selection applies to that navigation only, not to later visits.
+        page.click(".nav-item[data-view='reports']")
+        expect(page.locator("#view-reports")).to_be_visible()
+        page.click(".nav-item[data-view='contracts']")
+        expect(page.locator("#contracts-list")).to_contain_text("No Direct External Web")
+        expect(page.locator("#contract-search-input")).to_have_value("")

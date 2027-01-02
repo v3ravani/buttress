@@ -8,6 +8,7 @@ const initialState = {
   project: null,
   selectedModule: null,
   selectedFindingId: null,
+  selectedContract: null,
   graphPackageFilter: "all",
   cache: {
     graph: null,
@@ -56,6 +57,7 @@ class Store {
   navigate(view, opts = {}) {
     if (opts.moduleId !== undefined) this.set({ selectedModule: opts.moduleId });
     if (opts.findingId !== undefined) this.set({ selectedFindingId: opts.findingId });
+    if (opts.contractName !== undefined) this.set({ selectedContract: opts.contractName });
     if (this.viewNavigator) {
       this.viewNavigator(view);
     } else {

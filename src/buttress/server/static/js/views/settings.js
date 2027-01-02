@@ -53,6 +53,7 @@ export async function renderSettings(container, { isStale }) {
   let isSaving = false;
   let errorMsg = "";
   let rescanPending = false;
+  let tabSeq = 0;
 
   let healthData = null;
   let auditData = null;
@@ -144,9 +145,11 @@ export async function renderSettings(container, { isStale }) {
       rescanPending = Boolean(res.rescan_required);
       store.invalidateCache();
       await Promise.all([store.ensureProject(true), refreshPanelData()]);
+      if (isStale()) return;
       showToast("Settings saved", `Persisted to ${savedPayload.config_format}.`, "pass");
       renderTab();
     } catch (err) {
+      if (isStale()) return;
       errorMsg = err.message || "Failed to save configuration.";
       showToast("Validation failed", errorMsg, "err");
       renderTab();
@@ -240,12 +243,15 @@ export async function renderSettings(container, { isStale }) {
   }
 
   async function renderTab() {
+    const seq = ++tabSeq;
+    const isTabStale = () => isStale() || seq !== tabSeq;
+
     if (activeTab === "help") {
-      await renderHelpSection(host, { isStale });
+      await renderHelpSection(host, { isStale: isTabStale });
       return;
     }
     if (activeTab === "about") {
-      await renderAboutSection(host, { isStale });
+      await renderAboutSection(host, { isStale: isTabStale });
       return;
     }
 
@@ -522,8 +528,10 @@ export async function renderSettings(container, { isStale }) {
       activeTab = btn.getAttribute("data-set-tab");
       errorMsg = "";
       container.querySelectorAll("[data-set-tab]").forEach((b) => b.classList.toggle("active", b === btn));
-      renderTab().catch((err) => {
-        if (!isStale()) {
+      const rendering = renderTab();
+      const seq = tabSeq;
+      rendering.catch((err) => {
+        if (!isStale() && seq === tabSeq) {
           host.innerHTML = `<div class="panel-surface panel-body text-err">${escapeHtml(err.message)}</div>`;
         }
       });

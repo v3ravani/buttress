@@ -606,6 +606,13 @@ export async function renderContracts(container, { isStale, onCleanup }) {
     </div>
   `;
 
+  // Consume a contract picked in global search so it filters this visit only.
+  const { selectedContract } = store.get();
+  if (selectedContract) {
+    document.getElementById("contract-search-input").value = selectedContract;
+    store.set({ selectedContract: null });
+  }
+
   let loadedContracts = [];
   let availableTypes = [];
   let activeCategory = "all";
@@ -1083,12 +1090,15 @@ export async function renderContracts(container, { isStale, onCleanup }) {
     }
   });
 
+  let auditSeq = 0;
   document.getElementById("btn-audit-contracts").addEventListener("click", async () => {
+    const seq = ++auditSeq;
     const auditPanel = document.getElementById("contracts-audit-panel");
     auditPanel.style.display = "block";
     auditPanel.innerHTML = `<div class="panel panel-body text-muted">Auditing contract consistency…</div>`;
     try {
       const audit = await API.auditContracts();
+      if (isStale() || seq !== auditSeq) return;
       const evaluationErrors = Array.isArray(audit.evaluation_errors) ? audit.evaluation_errors : [];
       const isHealthy = Boolean(audit.healthy) && evaluationErrors.length === 0;
       const evaluationErrorsHtml = evaluationErrors.length
@@ -1125,6 +1135,7 @@ export async function renderContracts(container, { isStale, onCleanup }) {
         </div>
       `;
     } catch (err) {
+      if (isStale() || seq !== auditSeq) return;
       auditPanel.innerHTML = `<div class="panel panel-body text-err">${escapeHtml(err.message)}</div>`;
     }
   });

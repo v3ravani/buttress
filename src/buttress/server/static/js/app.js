@@ -223,12 +223,12 @@ function bindGlobalSearch() {
           dropdown.hidden = true;
           input.value = "";
           if (action === "module") store.navigate("inspector", { moduleId: id });
-          else if (action === "contract") store.navigate("contracts");
+          else if (action === "contract") store.navigate("contracts", { contractName: id });
           else if (action === "violation") store.navigate("violations", { findingId: id });
         });
       });
     } catch (_err) {
-      dropdown.hidden = true;
+      if (seq === searchSeq) dropdown.hidden = true;
     }
   }
 
