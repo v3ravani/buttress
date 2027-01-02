@@ -22,18 +22,37 @@ def _split_pytest_args(pytest_args: str, posix: bool | None = None) -> list[str]
     """Split --pytest-args without eating Windows path backslashes (issue #307)."""
     if posix is None:
         posix = os.name != "nt"
-    tokens = shlex.split(pytest_args, posix=posix)
     if posix:
-        return tokens
-    # shlex.split(posix=False) retains surrounding quotes; strip matching pairs
-    # so that `-k "foo bar"` and `--rootdir="C:\repo\sub"` reach pytest cleanly.
-    cleaned: list[str] = []
-    for token in tokens:
-        if len(token) >= 2 and token[0] == token[-1] and token[0] in ("'", '"'):
-            cleaned.append(token[1:-1])
+        return shlex.split(pytest_args, posix=True)
+
+    # Parse Windows arguments with literal backslashes while also handling
+    # embedded quotes such as --rootdir="C:\my repo\sub".
+    tokens: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    in_token = False
+    for ch in pytest_args:
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            else:
+                current.append(ch)
+        elif ch in ("'", '"'):
+            quote = ch
+            in_token = True
+        elif ch.isspace():
+            if in_token:
+                tokens.append("".join(current))
+                current = []
+                in_token = False
         else:
-            cleaned.append(token)
-    return cleaned
+            current.append(ch)
+            in_token = True
+    if quote is not None:
+        raise ValueError("No closing quotation")
+    if in_token:
+        tokens.append("".join(current))
+    return tokens
 
 
 @click.command(name="test")

@@ -970,7 +970,11 @@ class TestRootRelativePathsIssue307:
         ("args", "expected"),
         [
             (r"--rootdir=C:\repo\sub", ["--rootdir=C:\\repo\\sub"]),
+            (r'--rootdir="C:\repo\sub"', ["--rootdir=C:\\repo\\sub"]),
+            (r'--rootdir="C:\my repo\sub"', ["--rootdir=C:\\my repo\\sub"]),
+            (r"--override-ini='addopts=-q -x'", ["--override-ini=addopts=-q -x"]),
             (r'-k "foo bar" --rootdir=C:\repo\sub', ["-k", "foo bar", "--rootdir=C:\\repo\\sub"]),
+            (r'-k ""', ["-k", ""]),
         ],
     )
     def test_split_pytest_args_preserves_windows_backslashes(
@@ -979,6 +983,12 @@ class TestRootRelativePathsIssue307:
         from buttress.cli.commands.test_cmd import _split_pytest_args
 
         assert _split_pytest_args(args, posix=False) == expected
+
+    def test_split_pytest_args_windows_unclosed_quote_raises(self) -> None:
+        from buttress.cli.commands.test_cmd import _split_pytest_args
+
+        with pytest.raises(ValueError, match="closing quotation"):
+            _split_pytest_args(r'--rootdir="C:\my repo\sub', posix=False)
 
     def test_split_pytest_args_posix_mode_unchanged(self) -> None:
         from buttress.cli.commands.test_cmd import _split_pytest_args
