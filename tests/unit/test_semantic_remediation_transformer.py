@@ -86,6 +86,61 @@ class TestSemanticImportTransformer:
         assert result.modified_source == f"from pkg.bad import other\nfrom pkg.public import New{alias}"
         assert result.bound_name_changed is changed
 
+    @pytest.mark.parametrize(
+        "usage",
+        [
+            "x = foo()\n",
+            "x = foo.run()\n",
+        ],
+    )
+    def test_import_from_rename_blocks_dangling_references(self, usage: str) -> None:
+        source = f"from old.pkg import foo\n{usage}"
+        result = SemanticImportTransformer.transform(
+            "mod.py", source, 1, "old.pkg", "new.pkg", symbol="foo", new_symbol="bar",
+        )
+        assert result.fixability == FixabilityStatus.BLOCKED
+        assert result.safety == SafetyClassification.REQUIRES_ATTENTION
+        assert result.bound_name_changed is False
+        assert result.references_rewritten == 0
+        assert result.modified_source == source
+        assert result.edits == []
+        assert result.blocked_reason is not None and "foo" in result.blocked_reason
+
+    def test_import_from_rename_allows_unreferenced_or_aliased_or_rebound(self) -> None:
+        unreferenced = SemanticImportTransformer.transform(
+            "mod.py", "from old.pkg import foo\n", 1,
+            "old.pkg", "new.pkg", symbol="foo", new_symbol="bar",
+        )
+        assert unreferenced.fixability == FixabilityStatus.AUTOMATIC
+        assert unreferenced.bound_name_changed is True
+        assert unreferenced.modified_source == "from new.pkg import bar\n"
+
+        aliased = SemanticImportTransformer.transform(
+            "mod.py", "from old.pkg import foo as local\nx = local()\n", 1,
+            "old.pkg", "new.pkg", symbol="foo", new_symbol="bar",
+        )
+        assert aliased.fixability == FixabilityStatus.AUTOMATIC
+        assert aliased.bound_name_changed is False
+        assert aliased.modified_source == "from new.pkg import bar as local\nx = local()\n"
+
+        shadowed = SemanticImportTransformer.transform(
+            "mod.py", "from old.pkg import foo\ndef f(foo):\n    return foo()\n", 1,
+            "old.pkg", "new.pkg", symbol="foo", new_symbol="bar",
+        )
+        assert shadowed.fixability == FixabilityStatus.AUTOMATIC
+        assert shadowed.bound_name_changed is True
+        assert shadowed.modified_source == "from new.pkg import bar\ndef f(foo):\n    return foo()\n"
+
+        rebound = SemanticImportTransformer.transform(
+            "mod.py", "from old.pkg import foo, helper as foo\nx = foo()\n", 1,
+            "old.pkg", "new.pkg", symbol="foo", new_symbol="bar",
+        )
+        assert rebound.fixability == FixabilityStatus.AUTOMATIC
+        assert rebound.bound_name_changed is True
+        assert rebound.modified_source == (
+            "from old.pkg import helper as foo\nfrom new.pkg import bar\nx = foo()\n"
+        )
+
     def test_changed_import_root_changes_binding(self) -> None:
         result = SemanticImportTransformer.transform(
             "a.py", "import pkg.bad", 1, "pkg.bad", "other.good"
