@@ -200,9 +200,11 @@ class ManifestParser:
         return self.parse_requirements_file(path)
 
     def parse_all(self, target_dir: Optional[Path] = None) -> DeclaredDependencies:
-        """Parse all discovered manifests in the workspace."""
+        """Parse all manifests discovered in target_dir (default: the workspace root)."""
         manifests = self.discover_manifests(target_dir)
         result = DeclaredDependencies()
+        # Shared so a file that is both discovered and included with -r is parsed and reported once
+        visited: Set[Path] = set()
 
         for manifest in manifests:
             if manifest.name == "pyproject.toml":
@@ -213,7 +215,7 @@ class ManifestParser:
                 result.manifest_sources.extend(deps.manifest_sources)
                 result.dependency_group_requirements.extend(deps.dependency_group_requirements)
             elif manifest.suffix == ".txt":
-                deps = self.parse_requirements_file(manifest)
+                deps = self.parse_requirements_file(manifest, visited, target_dir)
                 result.production |= deps.production
                 result.development |= deps.development
                 result.manifest_sources.extend(deps.manifest_sources)
@@ -435,11 +437,16 @@ class ManifestParser:
         self,
         path: Path,
         visited: Optional[Set[Path]] = None,
+        base_dir: Optional[Path] = None,
     ) -> DeclaredDependencies:
-        """Parse requirements.txt file with recursive -r inclusion support bounded to workspace_root."""
+        """Parse requirements.txt file with recursive -r inclusion support.
+
+        The file and its includes must be inside base_dir (default: workspace_root).
+        """
         deps = DeclaredDependencies()
+        base_dir = base_dir or self.workspace_root
         visited = visited if visited is not None else set()
-        resolved_path = validate_safe_path(path, self.workspace_root)
+        resolved_path = validate_safe_path(path, base_dir)
         if resolved_path in visited:
             return deps
         if not resolved_path.is_file():
@@ -454,7 +461,7 @@ class ManifestParser:
         is_dev = not _DEV_REQUIREMENTS_WORDS.isdisjoint(name_words)
 
         try:
-            lines = resolved_path.read_text(encoding="utf-8").splitlines()
+            lines = resolved_path.read_text(encoding="utf-8-sig").splitlines()
         except (OSError, UnicodeDecodeError) as exc:
             raise ManifestParseError(str(path), str(exc)) from exc
 
@@ -463,15 +470,16 @@ class ManifestParser:
             if not line or line.startswith("#"):
                 continue
 
-            # Nested requirements: -r / --requirement directives (confined to workspace_root)
+            # Nested requirements: -r / --requirement directives (confined to base_dir)
             include_target = self._extract_requirement_include(line)
             if include_target is not None:
                 if not include_target:
                     raise ManifestParseError(str(path), "Empty -r/--requirement include directive.")
-                sub_file = validate_safe_path(resolved_path.parent / include_target, self.workspace_root)
-                sub_deps = self.parse_requirements_file(sub_file, visited)
+                sub_file = validate_safe_path(resolved_path.parent / include_target, base_dir)
+                sub_deps = self.parse_requirements_file(sub_file, visited, base_dir)
                 deps.production |= sub_deps.production
                 deps.development |= sub_deps.development
+                deps.manifest_sources.extend(sub_deps.manifest_sources)
                 continue
 
             # Skip options (-f, -i, -c, --extra-index-url, etc.)
@@ -498,7 +506,7 @@ class ManifestParser:
         deps = DeclaredDependencies()
         cfg = configparser.ConfigParser(interpolation=None)
         try:
-            content = path.read_text(encoding="utf-8")
+            content = path.read_text(encoding="utf-8-sig")
             cfg.read_string(content, source=str(path))
             install_reqs = cfg.get("options", "install_requires", fallback="") if cfg.has_section("options") else ""
             extras = list(cfg.items("options.extras_require")) if cfg.has_section("options.extras_require") else []
