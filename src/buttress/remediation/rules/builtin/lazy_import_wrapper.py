@@ -154,6 +154,9 @@ class FunctionUsageFinder(ast.NodeVisitor):
             self.visit(default)
         if node.returns:
             self.visit(node.returns)
+        if hasattr(node, "type_params"):
+            for tp in node.type_params:
+                self.visit(tp)
         args = node.args.posonlyargs + node.args.args + node.args.kwonlyargs
         if node.args.vararg is not None:
             args.append(node.args.vararg)

@@ -1,6 +1,7 @@
 """Unit tests for built-in architectural remediation rules."""
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -1775,4 +1776,39 @@ def test_remove_unused_forbidden_import_rejects_wildcard_import(tmp_path: Path, 
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability == FixabilityStatus.MANUAL
     assert "Wildcard" in (proposal.explanation or "")
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 695 type_params requires Python 3.12+")
+def test_lazy_import_wrapper_respects_pep695_type_params(
+    tmp_path: Path, mock_context
+) -> None:
+    """PEP 695 type_params bounds/constraints execute at def time and block lazy wrapping."""
+    from buttress.remediation.rules.builtin.lazy_import_wrapper import FunctionUsageFinder
+
+    code = (
+        "from pkg.bad import Helper\n\n"
+        "def foo[T: Helper](x: T) -> T:\n"
+        "    return Helper(x)\n"
+    )
+    finder = FunctionUsageFinder("Helper")
+    finder.visit(ast.parse(code))
+    assert finder.used_outside_functions is True
+
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(code, encoding="utf-8")
+
+    finding = Finding(
+        id="f_pep695_bound",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg.bad"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
 

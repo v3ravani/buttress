@@ -245,6 +245,28 @@ class TestHelpAndAboutMetadataEndpoints:
             assert doc_flags == real_flags
             assert doc_cmd["example"].startswith("buttress ")
 
+    def test_cli_reference_does_not_leak_click_unset_sentinel(
+        self, temp_toml_server: tuple[ButtressServer, str, Path]
+    ) -> None:
+        import json
+
+        from buttress.server.api.metadata import _serialize_param, get_cli_reference
+
+        _, base_url, _ = temp_toml_server
+        status, cli_ref = _http_json(f"{base_url}api/v1/help/cli")
+        assert status == 200
+        assert "Sentinel" not in json.dumps(cli_ref, default=str)
+        assert "Sentinel" not in json.dumps(get_cli_reference(), default=str)
+
+        # Also verify directly when Click's UNSET sentinel (8.2+) is present on an Option.
+        try:
+            from click._utils import UNSET as click_unset
+        except ImportError:
+            click_unset = getattr(click, "UNSET", None)
+        if click_unset is not None:
+            opt = click.Option(["--example"], default=click_unset)
+            assert _serialize_param(opt)["default"] is None
+
     def test_about_metadata_uses_only_verified_facts(
         self, temp_toml_server: tuple[ButtressServer, str, Path]
     ) -> None:

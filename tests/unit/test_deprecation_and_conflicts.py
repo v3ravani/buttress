@@ -8,6 +8,7 @@ from buttress.contracts.analyzer import ContractAnalyzer
 from buttress.contracts.forbidden import ForbiddenContract
 from buttress.contracts.layers import LayersContract
 from buttress.contracts.module_policy import ModulePolicyContract
+from buttress.contracts.protected import ProtectedContract
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.import_statement import ImportKind, ImportStatement
 from buttress.domain.module import SourceLocation
@@ -106,6 +107,52 @@ def test_conflict_detector_layers_vs_forbidden() -> None:
     assert "Contradiction between Layers contract 'LayerArch' and Forbidden contract" in conflicts[0]
 
 
+def test_conflict_detector_dedupes_policy_and_detects_sibling_layers() -> None:
+    policy = ModulePolicy(
+        path="app.a",
+        depends_on=("app.b",),
+        cannot_depend_on=("app.b",),
+    )
+    # audit_contracts() supplies the same policy both inside a ModulePolicyContract and via module_policies
+    layers_contract = LayersContract(
+        name="L",
+        layers=[["app.api", "app.cli"], "app.db"],
+    )
+    forbidden_contract = ForbiddenContract(
+        name="F",
+        source_modules=["app.api"],
+        forbidden_modules=["app.db"],
+    )
+    conflicts = ContractAnalyzer.detect_conflicts(
+        contracts=[ModulePolicyContract(policies=[policy]), layers_contract, forbidden_contract],
+        module_policies=[policy],
+    )
+    policy_conflicts = [c for c in conflicts if "Contradiction in module policy 'app.a'" in c]
+    assert len(policy_conflicts) == 1, conflicts
+    sibling_conflicts = [c for c in conflicts if "Layers contract 'L'" in c]
+    assert len(sibling_conflicts) == 1, conflicts
+    assert "'app.api' is ordered above 'app.db'" in sibling_conflicts[0]
+
+
+def test_conflict_detector_detects_dimension_layers_vs_forbidden() -> None:
+    # Dimensions-only LayersContract: l_c.layers is empty, so the conflict must come from dimension_defs.
+    layers_contract = LayersContract(
+        name="Planes",
+        dimensions={"Technical": {"layers": ["app.ui", "app.store"]}},
+    )
+    forbidden_contract = ForbiddenContract(
+        name="NoStoreFromUi",
+        source_modules=["app.ui"],
+        forbidden_modules=["app.store"],
+    )
+    conflicts = ContractAnalyzer.detect_conflicts(
+        contracts=[layers_contract, forbidden_contract]
+    )
+    assert len(conflicts) == 1, conflicts
+    assert "Layers contract 'Planes' (dimension 'Technical')" in conflicts[0]
+    assert "'app.ui' is ordered above 'app.store'" in conflicts[0]
+
+
 def test_ineffective_contract_detector() -> None:
     forbidden = ForbiddenContract(
         name="DeadContract",
@@ -148,3 +195,15 @@ def test_ineffective_declarative_contract_detector() -> None:
     assert any("forbidden module 'missing.target' matches zero" in w for w in warnings)
     assert any("source module 'missing.client' matches zero" in w for w in warnings)
     assert any("allowed target 'missing.allowed' matches zero" in w for w in warnings)
+
+
+def test_ineffective_protected_contract_detector() -> None:
+    protected = ProtectedContract(
+        name="DeadProtected",
+        packages=["nonexistent.pkg", "*", "**", "app", "app.a"],
+        allowed_importers=["app.x", "*", "**", "app", "app.a"],
+    )
+    warnings = ContractAnalyzer.detect_ineffective_contracts([protected], {"app.a"})
+    assert len(warnings) == 2
+    assert any("protected package 'nonexistent.pkg' matches zero" in w for w in warnings)
+    assert any("allowed importer 'app.x' matches zero" in w for w in warnings)

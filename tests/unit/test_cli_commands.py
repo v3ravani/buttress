@@ -938,3 +938,173 @@ path = "app.ci_only"
         )
         assert result.exit_code == 3, result.output
         assert "Configuration Conflict" in result.output
+
+
+class TestRichMarkupEscapeIssue309:
+    def test_config_validate_escapes_error_and_remediation(
+        self, cli_runner: CliRunner, project_with_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from buttress.cli.commands import config_cmd
+        from buttress.domain.exceptions import ConfigurationError
+
+        def _boom(config: object, config_file: Path) -> None:
+            raise ConfigurationError(
+                "bad [tool.buttress] and [/tag]",
+                remediation="check [tool.buttress] and [/tag]",
+            )
+
+        monkeypatch.setattr(config_cmd, "validate_configuration_semantics", _boom)
+        result = cli_runner.invoke(cli, ["--root", str(project_with_config), "config", "validate"])
+        assert result.exit_code == 3, result.output
+        assert "[tool.buttress]" in result.output
+        assert "[/tag]" in result.output
+
+    def test_config_migrate_escapes_exception_text(
+        self, cli_runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from buttress.cli.commands import config_cmd
+
+        def _boom(content: str) -> dict:
+            raise ValueError("invalid [tool.buttress] and [/tag]")
+
+        monkeypatch.setattr(config_cmd, "migrate_import_linter_ini", _boom)
+        ini = tmp_path / ".importlinter"
+        ini.write_text("[importlinter]\n", encoding="utf-8")
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "config", "migrate", "--from-import-linter", str(ini)],
+        )
+        assert result.exit_code == 3, result.output
+        assert "[tool.buttress]" in result.output
+        assert "[/tag]" in result.output
+
+    def test_cache_status_escapes_bracketed_cache_dir(
+        self, cli_runner: CliRunner, tmp_path: Path
+    ) -> None:
+        cache_dir = tmp_path / "[tool.buttress]"
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "--cache-dir", str(cache_dir), "cache", "status"],
+        )
+        assert result.exit_code == 0, result.output
+        assert "[tool.buttress]" in "".join(result.output.splitlines())
+
+    def test_check_external_escapes_unknown_workspace(
+        self, cli_runner: CliRunner, tmp_path: Path
+    ) -> None:
+        (tmp_path / "buttress.toml").write_text(
+            'source_roots = ["src"]\n\n[[workspaces]]\nname = "alpha"\npath = "."\n',
+            encoding="utf-8",
+        )
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "check-external", "--workspace", "[tool.buttress]"],
+        )
+        assert result.exit_code == 2, result.output
+        assert "[tool.buttress]" in result.output
+
+    def test_report_escapes_bracketed_module_name(
+        self, cli_runner: CliRunner, project_with_config: Path
+    ) -> None:
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(project_with_config), "report", "[tool.buttress]"],
+        )
+        assert result.exit_code == 0, result.output
+        assert "[tool.buttress]" in result.output
+
+    def test_init_escapes_bracketed_config_path(
+        self, cli_runner: CliRunner, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "custom[tool.buttress].toml"
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "init", "--config-path", str(target), "--no-detect"],
+        )
+        assert result.exit_code == 0, result.output
+        assert target.is_file()
+        assert "[tool.buttress]" in "".join(result.output.splitlines())
+
+    def test_init_overwrite_prompt_does_not_add_backslash(
+        self, cli_runner: CliRunner, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "custom[tool.buttress].toml"
+        target.write_text("", encoding="utf-8")
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "init", "--config-path", str(target), "--no-detect"],
+            input="n\n",
+        )
+        assert result.exit_code == 0, result.output
+        assert "custom[tool.buttress].toml" in result.output
+        assert r"\[tool.buttress]" not in result.output
+
+    def test_doctor_escapes_bracketed_exception(
+        self, cli_runner: CliRunner, project_with_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from buttress.cli.commands import doctor_cmd
+
+        def _boom(config_file: Path, profile: str | None = None) -> object:
+            raise RuntimeError("bad [tool.buttress] and [/tag]")
+
+        monkeypatch.setattr(doctor_cmd, "load_config", _boom)
+        result = cli_runner.invoke(cli, ["--root", str(project_with_config), "doctor"])
+        assert result.exit_code == 1, result.output
+        assert "[tool.buttress]" in result.output
+        assert "[/tag]" in result.output
+
+
+class TestRootRelativePathsIssue307:
+    def test_init_relative_config_path_resolves_against_root(
+        self, cli_runner: CliRunner, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path.parent)
+        root = tmp_path / "project"
+        root.mkdir()
+        result = cli_runner.invoke(
+            cli, ["--root", str(root), "init", "--config-path", "custom.toml", "--no-detect"]
+        )
+        assert result.exit_code == 0, result.output
+        assert (root / "custom.toml").is_file()
+        assert not (tmp_path.parent / "custom.toml").exists()
+
+    def test_baseline_create_relative_output_resolves_against_root(
+        self, cli_runner: CliRunner, project_with_config: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(project_with_config.parent)
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(project_with_config), "baseline", "create", "-o", "custom.json"],
+        )
+        assert result.exit_code == 0, result.output
+        assert (project_with_config / "custom.json").is_file()
+        assert not (project_with_config.parent / "custom.json").exists()
+
+    @pytest.mark.parametrize(
+        ("args", "expected"),
+        [
+            (r"--rootdir=C:\repo\sub", ["--rootdir=C:\\repo\\sub"]),
+            (r'--rootdir="C:\repo\sub"', ["--rootdir=C:\\repo\\sub"]),
+            (r'--rootdir="C:\my repo\sub"', ["--rootdir=C:\\my repo\\sub"]),
+            (r"--override-ini='addopts=-q -x'", ["--override-ini=addopts=-q -x"]),
+            (r'-k "foo bar" --rootdir=C:\repo\sub', ["-k", "foo bar", "--rootdir=C:\\repo\\sub"]),
+            (r'-k ""', ["-k", ""]),
+        ],
+    )
+    def test_split_pytest_args_preserves_windows_backslashes(
+        self, args: str, expected: list[str]
+    ) -> None:
+        from buttress.cli.commands.test_cmd import _split_pytest_args
+
+        assert _split_pytest_args(args, posix=False) == expected
+
+    def test_split_pytest_args_windows_unclosed_quote_raises(self) -> None:
+        from buttress.cli.commands.test_cmd import _split_pytest_args
+
+        with pytest.raises(ValueError, match="closing quotation"):
+            _split_pytest_args(r'--rootdir="C:\my repo\sub', posix=False)
+
+    def test_split_pytest_args_posix_mode_unchanged(self) -> None:
+        from buttress.cli.commands.test_cmd import _split_pytest_args
+
+        assert _split_pytest_args('-k "foo bar"', posix=True) == ["-k", "foo bar"]
