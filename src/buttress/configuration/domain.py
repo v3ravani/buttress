@@ -23,6 +23,8 @@ from buttress.domain.exceptions import ConfigurationError
 def _canonicalize_module_path(module_prefix: Optional[str], path: str) -> str:
     if not module_prefix or path in ("*", "**") or path == module_prefix or path.startswith(f"{module_prefix}."):
         return path
+    if not path:
+        return module_prefix
     return f"{module_prefix}.{path}"
 
 

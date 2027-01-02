@@ -359,18 +359,24 @@ cannot_depend_on = [".legacy"]
 
 [[domain.modules]]
 path = "**"
+
+[[domain.modules]]
+path = ""
+cannot_depend_on = [".legacy"]
 """,
             encoding="utf-8",
         )
 
         dom = DomainConfigDiscovery.load_domain_file(domain_file, root)
-        root_mod, star_mod, double_star_mod = dom.modules
+        root_mod, star_mod, double_star_mod, empty_mod = dom.modules
         assert root_mod.path == "company.billing"
         assert root_mod.depends_on == ["company.shared"]
         assert root_mod.cannot_depend_on == ["company.billing.legacy", "company.other"]
         assert star_mod.path == "*"
         assert star_mod.cannot_depend_on == ["company.billing.legacy"]
         assert double_star_mod.path == "**"
+        assert empty_mod.path == "company.billing"
+        assert empty_mod.cannot_depend_on == ["company.billing.legacy"]
 
 
 def test_domain_config_duplicate_rejection() -> None:
