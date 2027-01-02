@@ -155,24 +155,40 @@ def test_cli_fix_list_all_applies(repo_with_violation: Path):
     assert "forbidden_module" not in service_src
 
 
-def test_cli_fix_file_scope_requires_file(repo_with_violation: Path):
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fix", "--scope", "file"],
+        ["fix", "--scope", "FILE"],
+        ["fix", "--scope", "file", "--file", "   "],
+    ],
+)
+def test_cli_fix_file_scope_requires_file(repo_with_violation: Path, args: list[str]):
     runner = CliRunner()
 
     res = runner.invoke(
         cli,
-        ["--root", str(repo_with_violation), "fix", "--scope", "file"],
+        ["--root", str(repo_with_violation), *args],
     )
 
     assert res.exit_code == 2
     assert "--scope file requires the --file option." in res.output
 
 
-def test_cli_fix_contract_scope_requires_contract(repo_with_violation: Path):
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fix", "--scope", "contract"],
+        ["fix", "--scope", "CONTRACT"],
+        ["fix", "--scope", "contract", "--contract", "   "],
+    ],
+)
+def test_cli_fix_contract_scope_requires_contract(repo_with_violation: Path, args: list[str]):
     runner = CliRunner()
 
     res = runner.invoke(
         cli,
-        ["--root", str(repo_with_violation), "fix", "--scope", "contract"],
+        ["--root", str(repo_with_violation), *args],
     )
 
     assert res.exit_code == 2

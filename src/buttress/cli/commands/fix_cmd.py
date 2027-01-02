@@ -113,6 +113,12 @@ def fix_cmd(
     include_stale: bool,
 ) -> None:
     """Preview, apply, or undo architectural repairs for contract violations."""
+    scope = scope.lower()
+    if file_filter is not None:
+        file_filter = file_filter.strip()
+    if contract_filter is not None:
+        contract_filter = contract_filter.strip()
+
     if scope == "file" and not file_filter:
         raise click.UsageError("--scope file requires the --file option.")
 
