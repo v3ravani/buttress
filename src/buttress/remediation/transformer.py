@@ -14,7 +14,7 @@ import textwrap
 import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator, Optional, Sequence
+from typing import Optional, Sequence
 
 from buttress.domain.exceptions import SourceAnalysisError
 from buttress.remediation.conflicts import ConflictDetector
@@ -1173,7 +1173,8 @@ class SourceCodeTransformer:
         existing_type_checking_if: Optional[ast.If] = None
         existing_tc_body_indent = "    "
 
-        # Detect imports only at module level.
+        # Check only direct module statements so moved imports don't inherit
+        # the control flow surrounding a nested TYPE_CHECKING guard.
         for statement in module_body:
             if (
                 isinstance(statement, ast.ImportFrom)
@@ -1196,46 +1197,27 @@ class SourceCodeTransformer:
                 ):
                     has_type_checking_import = True
 
-        # Traverse module execution scope without entering functions or classes.
-        def iter_module_scope_nodes(statement: ast.AST) -> Iterator[ast.AST]:
-            yield statement
-
-            if isinstance(
-                statement,
-                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-            ):
-                return
-
-            for child in ast.iter_child_nodes(statement):
-                yield from iter_module_scope_nodes(child)
-
-        # Find an existing guard, including guards inside module-level
-        # try/if/with blocks, but never function or class bodies.
-        for top_level_statement in module_body:
-            for n in iter_module_scope_nodes(top_level_statement):
-                if not isinstance(n, ast.If):
-                    continue
-
+            elif isinstance(statement, ast.If):
                 is_tc = (
-                    isinstance(n.test, ast.Name)
-                    and n.test.id == "TYPE_CHECKING"
+                    isinstance(statement.test, ast.Name)
+                    and statement.test.id == "TYPE_CHECKING"
                 ) or (
-                    isinstance(n.test, ast.Attribute)
-                    and n.test.attr == "TYPE_CHECKING"
+                    isinstance(statement.test, ast.Attribute)
+                    and statement.test.attr == "TYPE_CHECKING"
                 )
 
-                if is_tc and n.body:
-                    first_body = n.body[0]
+                if is_tc and statement.body:
+                    first_body = statement.body[0]
                     first_prefix = lines[first_body.lineno - 1][
                         :first_body.col_offset
                     ]
 
                     # Skip inline suites.
                     if (
-                        first_body.lineno != n.lineno
+                        first_body.lineno != statement.lineno
                         and not first_prefix.strip()
                     ):
-                        existing_type_checking_if = n
+                        existing_type_checking_if = statement
                         existing_tc_body_indent = first_prefix
 
         # 1. Compute removal / split edit for the target import.

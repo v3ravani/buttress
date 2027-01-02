@@ -84,20 +84,68 @@ def test_transformer_wrap_in_type_checking_handles_single_line_existing_block():
     assert "if TYPE_CHECKING:\n    import target_mod" in modified
 
 
-def test_transformer_wrap_in_type_checking_matches_nested_block_indentation():
-    source = (
+@pytest.mark.parametrize(
+    "nested",
+    [
+        'if sys.platform == "win32":\n'
+        "    if TYPE_CHECKING:\n"
+        "        from mypkg.types import BaseType\n",
         "try:\n"
         "    if TYPE_CHECKING:\n"
         "        from mypkg.types import BaseType\n"
         "except ImportError:\n"
-        "    pass\n"
-        "from mypkg.models import HeavyModel\n\n"
+        "    pass\n",
+        "with suppress(ImportError):\n"
+        "    if TYPE_CHECKING:\n"
+        "        from mypkg.types import BaseType\n",
+    ],
+    ids=["if", "try", "with"],
+)
+def test_wrap_type_checking_creates_top_level_guard_for_nested_blocks(nested):
+    model_import = "from mypkg.models import HeavyModel"
+    source = (
+        "import sys\n"
+        "from contextlib import suppress\n"
+        "from typing import TYPE_CHECKING\n\n"
+        f"{nested}\n"
+        f"{model_import}\n\n"
         "x: 'HeavyModel'\n"
     )
     modified, _ = SourceCodeTransformer.wrap_in_type_checking(
-        Path("a.py"), source, target_line=6
+        Path("a.py"), source, target_line=source.splitlines().index(model_import) + 1
     )
-    assert "        from mypkg.types import BaseType\n        from mypkg.models import HeavyModel" in modified
+    assert nested in modified
+    assert f"\nif TYPE_CHECKING:\n    {model_import}\n" in modified
+    assert modified.count(model_import) == 1
+
+
+@pytest.mark.parametrize("nested_first", [True, False])
+def test_wrap_type_checking_reuses_last_eligible_top_level_guard(nested_first):
+    nested = (
+        'if sys.platform == "win32":\n'
+        "    if TYPE_CHECKING:\n"
+        "        from mypkg.win import WinHandle\n"
+    )
+    top_level = (
+        "if TYPE_CHECKING:\n"
+        "    from mypkg.types import BaseType\n"
+        "if typing.TYPE_CHECKING:\n"
+        "        from mypkg.types import OtherType\n"
+    )
+    source = (
+        "import sys\n"
+        "import typing\n"
+        "from typing import TYPE_CHECKING\n"
+        "from mypkg.models import HeavyModel\n\n"
+        + (nested + top_level if nested_first else top_level + nested)
+        + "\nx: 'HeavyModel'\n"
+    )
+    modified, _ = SourceCodeTransformer.wrap_in_type_checking(
+        Path("a.py"), source, target_line=4
+    )
+    assert nested in modified
+    assert top_level + "        from mypkg.models import HeavyModel\n" in modified
+    assert modified.count("from mypkg.models import HeavyModel") == 1
 
 
 def test_transformer_wrap_in_type_checking_matches_tab_indented_block():
