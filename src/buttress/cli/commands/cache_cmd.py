@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import sys
+from pathlib import Path
 
 import click
 from rich.console import Console
@@ -20,13 +21,52 @@ console = Console()
 
 
 def _resolve_cache_dir(ctx: ApplicationContext) -> None:
-    """Resolve config-specified cache_dir when --cache-dir was not passed explicitly."""
+    """Resolve config-specified cache_dir when --cache-dir was not passed explicitly.
+
+    A ``ConfigurationError`` from an unsafe configured ``cache_dir`` is left to
+    propagate: falling back to the default directory would let a command act on
+    a different path than the configuration asked for, and ``cache clear``
+    would delete the wrong one.
+    """
     if getattr(ctx, "cache_dir_explicit", False):
         return
+    resolve_project_configuration(ctx)
+
+
+def _assert_clear_target_is_safe(ctx: ApplicationContext, cache_dir: Path) -> Path:
+    """Refuse to recursively delete the project root, a filesystem root, or a home directory."""
     try:
-        resolve_project_configuration(ctx)
-    except ConfigurationError:
-        pass
+        target = cache_dir.resolve(strict=False)
+        project_root = ctx.project_root.resolve(strict=False)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ConfigurationError(
+            f"Could not resolve cache directory '{cache_dir}' before clearing it: {exc}",
+            resource=str(cache_dir),
+            remediation="Pass --cache-dir with a resolvable directory path.",
+        ) from exc
+
+    if target == project_root:
+        raise ConfigurationError(
+            f"Refusing to clear the cache at '{target}': that is the project root.",
+            resource=str(target),
+            remediation="Set cache_dir to a subdirectory, for example '.buttress/cache'.",
+        )
+
+    if target.parent == target:
+        raise ConfigurationError(
+            f"Refusing to clear the cache at '{target}': that is a filesystem root.",
+            resource=str(target),
+            remediation="Set cache_dir to a directory inside the project.",
+        )
+
+    if target == Path.home().resolve(strict=False):
+        raise ConfigurationError(
+            f"Refusing to clear the cache at '{target}': that is the home directory.",
+            resource=str(target),
+            remediation="Set cache_dir to a directory inside the project.",
+        )
+
+    return target
 
 
 @click.group(name="cache")
@@ -82,7 +122,7 @@ def cache_status(ctx: ApplicationContext) -> None:
 def cache_clear(ctx: ApplicationContext, clear_all: bool) -> None:
     """Safely purge cached analysis artifacts."""
     _resolve_cache_dir(ctx)
-    cache_dir = ctx.cache_dir
+    cache_dir = _assert_clear_target_is_safe(ctx, ctx.cache_dir)
     info_con = get_output_console(ctx, console)
     if cache_dir.exists():
         try:

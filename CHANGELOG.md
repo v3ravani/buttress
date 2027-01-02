@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Reject a configured `cache_dir` that resolves outside the project root, or onto the project root itself, before any cache command creates, probes or clears it (#342).
 - Recover from malformed or non-object JSON in the SQLite file cache during scans and direct reads (#310).
 - Keep unrelated root-level contracts in `pyproject.toml` intact when deleting a Buttress contract (#246).
 - Prevent unsafe lazy import remediation when a function docstring
