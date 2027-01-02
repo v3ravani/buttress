@@ -2,7 +2,7 @@
 
 This document details `TransactionManager` (`src/buttress/remediation/transaction.py`)—covering path containment, stale-file detection, mirrored backups, atomic writes, history persistence, failure recovery, and rollback semantics.
 
-Related docs: [Auto-Remediation Pipeline](REMEDIATION_PIPELINE.md), [Security Boundaries](security.md).
+Related docs: [Auto-Remediation Pipeline](remediation-pipeline.md), [Security Boundaries](security.md).
 
 ---
 

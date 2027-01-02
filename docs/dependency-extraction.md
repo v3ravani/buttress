@@ -2,7 +2,7 @@
 
 This document traces how Buttress discovers Python modules, extracts static/dynamic imports and inline suppressions, caches per-file parse metadata, and resolves imports into project, stdlib, external, or unresolved targets.
 
-Related docs: [Dependency Graph](DEPENDENCY_GRAPH.md), [Data Flow](data-flow.md).
+Related docs: [Dependency Graph](dependency-graph.md), [Data Flow](data-flow.md).
 
 ---
 

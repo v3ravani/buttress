@@ -2,7 +2,7 @@
 
 This document traces the end-to-end auto-remediation pipeline in Buttress, from architectural violation detection and rule matching through conflict detection, LibCST code transformation, transactional application, and post-fix verification.
 
-Related docs: [Transaction & Rollback Architecture](TRANSACTION_ROLLBACK.md), [Remediation Guide](remediation.md).
+Related docs: [Transaction & Rollback Architecture](transaction-rollback.md), [Remediation Guide](remediation.md).
 
 ---
 
@@ -88,7 +88,7 @@ sequenceDiagram
 
 ## 5. Stage 4 — Transactional Application & Post-Fix Verification
 
-1. `TransactionManager.apply_plan()` validates `source_hash_before` (raising `StaleFileError` on drift), writes mirrored `.bak` snapshots, applies edits atomically, and records history (see [Transaction & Rollback Architecture](TRANSACTION_ROLLBACK.md)).
+1. `TransactionManager.apply_plan()` validates `source_hash_before` (raising `StaleFileError` on drift), writes mirrored `.bak` snapshots, applies edits atomically, and records history (see [Transaction & Rollback Architecture](transaction-rollback.md)).
 2. `PostFixVerifier.verify()` (`src/buttress/remediation/verifier.py`):
    - **Syntax Check:** Parses every modified file after writing with `ast.parse()` (`VerificationStatus.PARSE_FAILURE` on syntax errors); transformed text is also parsed in memory by `SourceCodeTransformer.apply_edits()` before writes.
    - **Re-Analysis:** Runs `project.scan(force=True)` and `project.check()` (plus `project.audit_contracts()` when targeting stale suppressions).

@@ -2,7 +2,7 @@
 
 This document explains how Buttress represents, builds, traverses, and queries the module dependency graph (`src/buttress/domain/graph.py` and `src/buttress/infrastructure/grimp_adapter.py`), and how architectural contracts evaluate rules over it.
 
-Related docs: [Dependency Extraction](DEPENDENCY_EXTRACTION.md), [Contracts Reference](contracts.md).
+Related docs: [Dependency Extraction](dependency-extraction.md), [Contracts Reference](contracts.md).
 
 ---
 
