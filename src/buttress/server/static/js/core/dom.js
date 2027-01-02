@@ -46,6 +46,7 @@ export async function copyToClipboard(text, label = "Copied") {
 
 export function openConfirmModal({ title, bodyHtml, confirmLabel = "Confirm", dangerous = false }) {
   return new Promise((resolve) => {
+    const previouslyFocused = document.activeElement;
     const backdrop = document.getElementById("confirm-modal-backdrop");
     const titleEl = document.getElementById("confirm-modal-title");
     const bodyEl = document.getElementById("confirm-modal-body");
@@ -58,7 +59,7 @@ export function openConfirmModal({ title, bodyHtml, confirmLabel = "Confirm", da
     btnAccept.textContent = confirmLabel;
     btnAccept.className = dangerous ? "btn btn-danger-outline btn-sm" : "btn btn-primary btn-sm";
     backdrop.hidden = false;
-    btnAccept.focus();
+    (dangerous ? btnCancel : btnAccept).focus();
 
     function cleanup(result) {
       backdrop.hidden = true;
@@ -67,6 +68,9 @@ export function openConfirmModal({ title, bodyHtml, confirmLabel = "Confirm", da
       btnAccept.removeEventListener("click", onAccept);
       backdrop.removeEventListener("click", onBackdrop);
       document.removeEventListener("keydown", onKey);
+      if (previouslyFocused && document.contains(previouslyFocused) && typeof previouslyFocused.focus === "function") {
+        previouslyFocused.focus();
+      }
       resolve(result);
     }
 

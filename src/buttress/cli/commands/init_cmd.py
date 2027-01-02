@@ -74,12 +74,17 @@ def init_cmd(
     no_detect: bool,
 ) -> None:
     """Initialize Buttress in a Python project repository."""
-    target_path = config_path or (ctx.project_root / "buttress.toml")
+    if config_path is None:
+        target_path = ctx.project_root / "buttress.toml"
+    elif config_path.is_absolute():
+        target_path = config_path
+    else:
+        target_path = ctx.project_root / config_path
 
     if target_path.exists() and not force:
         if non_interactive and not yes:
             err_console.print(
-                f"[bold red]Error:[/bold red] Configuration file already exists at {target_path}. "
+                f"[bold red]Error:[/bold red] Configuration file already exists at {escape(str(target_path))}. "
                 "Use --force to overwrite."
             )
             raise click.exceptions.Exit(1)
@@ -88,7 +93,7 @@ def init_cmd(
             return
 
     console.print("\n[bold cyan]Buttress — Python Architecture Analysis Initialization[/bold cyan]\n")
-    console.print(f"Project root: [green]{ctx.project_root}[/green]")
+    console.print(f"Project root: [green]{escape(str(ctx.project_root))}[/green]")
 
     source_roots = []
     packages = []
@@ -147,7 +152,7 @@ def init_cmd(
 
         atomic_write_toml(target_path, config_dict)
 
-    console.print(f"[bold green]✓ Successfully initialized Buttress configuration at {target_path}[/bold green]")
+    console.print(f"[bold green]✓ Successfully initialized Buttress configuration at {escape(str(target_path))}[/bold green]")
     console.print("Next steps:")
     console.print("  1. Run [cyan]buttress scan[/cyan] to inspect discovered imports and modules.")
     console.print("  2. Run [cyan]buttress sync[/cyan] to record discovered module dependencies.")

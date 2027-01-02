@@ -14,7 +14,7 @@ from buttress.contracts.base import BaseContract
 from buttress.contracts.declarative import DeclarativeCapability, DeclarativeContract
 from buttress.contracts.forbidden import ForbiddenContract
 from buttress.contracts.independence import IndependenceContract
-from buttress.contracts.layers import LayersContract
+from buttress.contracts.layers import LayerDefinition, LayersContract
 from buttress.contracts.module_policy import ModulePolicyContract
 from buttress.contracts.protected import ProtectedContract
 from buttress.contracts.public_interface import PublicInterfaceContract
@@ -59,24 +59,15 @@ class ContractAnalyzer:
         forbidden_contracts = [c for c in contracts if isinstance(c, ForbiddenContract)]
 
         for l_c in layers_contracts:
-            # In a LayersContract, an earlier layer is permitted to import subsequent layers
-            for i, upper_layer in enumerate(l_c.layers):
-                for lower_layer in l_c.layers[i + 1 :]:
-                    # Check if any ForbiddenContract simultaneously forbids this upper -> lower dependency
-                    for f_c in forbidden_contracts:
-                        upper_forbidden = any(
-                            fnmatch.fnmatchcase(upper_layer, src) or fnmatch.fnmatchcase(src, upper_layer)
-                            for src in f_c.source_modules
-                        )
-                        lower_forbidden = any(
-                            fnmatch.fnmatchcase(lower_layer, tgt) or fnmatch.fnmatchcase(tgt, lower_layer)
-                            for tgt in f_c.forbidden_modules
-                        )
-                        if upper_forbidden and lower_forbidden:
-                            conflicts.append(
-                                f"Contradiction between Layers contract '{l_c.name}' and Forbidden contract '{f_c.name}': "
-                                f"'{upper_layer}' is ordered above '{lower_layer}' in layers, but explicitly forbidden in '{f_c.name}'."
-                            )
+            conflicts.extend(
+                ContractAnalyzer._layer_order_conflicts(f"'{l_c.name}'", l_c.layer_defs, forbidden_contracts)
+            )
+            for dim in l_c.dimension_defs:
+                conflicts.extend(
+                    ContractAnalyzer._layer_order_conflicts(
+                        f"'{l_c.name}' (dimension '{dim.name}')", dim.layer_defs, forbidden_contracts
+                    )
+                )
 
         # 3. Check duplicate forbidden contracts with conflicting severity
         seen_forbidden: dict[tuple[tuple[str, ...], tuple[str, ...]], BaseContract] = {}
@@ -92,6 +83,38 @@ class ContractAnalyzer:
             else:
                 seen_forbidden[key] = f_c
 
+        # The same policy can arrive both inside a ModulePolicyContract and via module_policies; report each once.
+        return list(dict.fromkeys(conflicts))
+
+    @staticmethod
+    def _layer_order_conflicts(
+        scope: str,
+        layer_defs: Sequence[LayerDefinition],
+        forbidden_contracts: Sequence[ForbiddenContract],
+    ) -> list[str]:
+        """Report forbidden dependencies that run from an earlier layer to a later layer.
+
+        Each module inside a sibling group is compared individually; modules in the same group are unordered.
+        """
+        conflicts: list[str] = []
+        for i, upper_def in enumerate(layer_defs):
+            for lower_def in layer_defs[i + 1 :]:
+                for upper_mod in upper_def.modules:
+                    for lower_mod in lower_def.modules:
+                        for f_c in forbidden_contracts:
+                            upper_forbidden = any(
+                                fnmatch.fnmatchcase(upper_mod, src) or fnmatch.fnmatchcase(src, upper_mod)
+                                for src in f_c.source_modules
+                            )
+                            lower_forbidden = any(
+                                fnmatch.fnmatchcase(lower_mod, tgt) or fnmatch.fnmatchcase(tgt, lower_mod)
+                                for tgt in f_c.forbidden_modules
+                            )
+                            if upper_forbidden and lower_forbidden:
+                                conflicts.append(
+                                    f"Contradiction between Layers contract {scope} and Forbidden contract '{f_c.name}': "
+                                    f"'{upper_mod}' is ordered above '{lower_mod}' in layers, but explicitly forbidden in '{f_c.name}'."
+                                )
         return conflicts
 
     @staticmethod

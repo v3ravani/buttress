@@ -14,7 +14,7 @@ import textwrap
 import tokenize
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator, Optional, Sequence
+from typing import Optional, Sequence
 
 from buttress.domain.exceptions import SourceAnalysisError
 from buttress.remediation.conflicts import ConflictDetector
@@ -44,6 +44,411 @@ class ImportTransformationResult:
     explanation: str
     blocked_reason: Optional[str] = None
     warnings: list[str] = field(default_factory=list)
+
+
+class _ScopeAwareChainFinder(ast.NodeVisitor):
+    """Walk an AST tracking lexical bindings that shadow a target root name."""
+
+    def __init__(
+        self,
+        target_module: str,
+        ignored: set[int],
+        lines: Sequence[str],
+        watch_spans: Optional[set[tuple[int, int, int, int]]] = None,
+    ) -> None:
+        self.target_module = target_module
+        self.parts = target_module.split(".")
+        self.root_name = self.parts[0]
+        self.ignored = ignored
+        self.lines = lines
+        self.watch_spans = watch_spans or set()
+        self.watched_span_shadowed = False
+        self.matches: list[tuple[int, int, int, int]] = []
+        self.module_shadowed = False
+        self.enclosing_nonclass_shadowed = False
+        self.current_shadowed = False
+        self.in_function_scope = False
+        self.in_class_scope = False
+
+    def _is_shadowing_import(self, stmt: ast.Import | ast.ImportFrom, alias: ast.alias) -> bool:
+        bound = alias.asname or alias.name.split(".")[0]
+        if bound != self.root_name:
+            return False
+        if getattr(stmt, "lineno", None) in self.ignored:
+            return False
+        if isinstance(stmt, ast.Import) and not alias.asname:
+            if len(self.parts) > 1 and (
+                alias.name == self.root_name or alias.name.startswith(self.root_name + ".")
+            ):
+                return False
+            if len(self.parts) == 1 and alias.name == self.root_name:
+                return False
+        return True
+
+    def _scan_function_scope(self, func: ast.FunctionDef | ast.AsyncFunctionDef) -> tuple[bool, bool, bool]:
+        """Return (is_global, is_nonlocal, binds_locally) for direct bindings inside func."""
+        params = [
+            *getattr(func.args, "posonlyargs", []),
+            *func.args.args,
+            *func.args.kwonlyargs,
+        ]
+        if func.args.vararg:
+            params.append(func.args.vararg)
+        if func.args.kwarg:
+            params.append(func.args.kwarg)
+        if any(p.arg == self.root_name for p in params):
+            return False, False, True
+
+        is_global = False
+        is_nonlocal = False
+        binds_locally = False
+
+        # Track tuple items (node, in_comprehension) cleanly so walrus bindings inside
+        # comprehensions still count in the enclosing function scope while gen targets do not.
+        comp_stack: list[tuple[ast.AST, bool]] = [(stmt, False) for stmt in func.body]
+        while comp_stack:
+            curr, from_comp = comp_stack.pop()
+            if isinstance(curr, ast.Global) and self.root_name in curr.names:
+                is_global = True
+            elif isinstance(curr, ast.Nonlocal) and self.root_name in curr.names:
+                is_nonlocal = True
+            elif isinstance(curr, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                if not from_comp and curr.name == self.root_name:
+                    binds_locally = True
+                for dec in curr.decorator_list:
+                    comp_stack.append((dec, from_comp))
+                for d in [*curr.args.defaults, *(d for d in curr.args.kw_defaults if d is not None)]:
+                    comp_stack.append((d, from_comp))
+                if curr.returns is not None:
+                    comp_stack.append((curr.returns, from_comp))
+                continue
+            elif isinstance(curr, ast.ClassDef):
+                if not from_comp and curr.name == self.root_name:
+                    binds_locally = True
+                for child in [*curr.decorator_list, *curr.bases, *curr.keywords]:
+                    comp_stack.append((child, from_comp))
+                continue
+            elif isinstance(curr, ast.Lambda):
+                for d in [*curr.args.defaults, *(d for d in curr.args.kw_defaults if d is not None)]:
+                    comp_stack.append((d, from_comp))
+                continue
+            elif isinstance(curr, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+                if curr.generators:
+                    comp_stack.append((curr.generators[0].iter, from_comp))
+                    for gen in curr.generators:
+                        for c_if in gen.ifs:
+                            comp_stack.append((c_if, True))
+                        if gen is not curr.generators[0]:
+                            comp_stack.append((gen.iter, True))
+                for attr in ("elt", "key", "value"):
+                    val = getattr(curr, attr, None)
+                    if val is not None:
+                        comp_stack.append((val, True))
+                continue
+            elif not from_comp:
+                if (
+                    isinstance(curr, ast.Name)
+                    and curr.id == self.root_name
+                    and isinstance(getattr(curr, "ctx", None), (ast.Store, ast.Del))
+                ):
+                    binds_locally = True
+                elif isinstance(curr, ast.ExceptHandler) and curr.name == self.root_name:
+                    binds_locally = True
+                elif isinstance(curr, (ast.Import, ast.ImportFrom)):
+                    if any(self._is_shadowing_import(curr, a) for a in curr.names):
+                        binds_locally = True
+                elif isinstance(curr, (ast.MatchAs, ast.MatchStar)) and curr.name == self.root_name:
+                    binds_locally = True
+                elif isinstance(curr, ast.MatchMapping) and curr.rest == self.root_name:
+                    binds_locally = True
+            else:
+                if isinstance(curr, ast.NamedExpr) and curr.target.id == self.root_name:
+                    binds_locally = True
+
+            for child in ast.iter_child_nodes(curr):
+                comp_stack.append((child, from_comp))
+
+        return is_global, is_nonlocal, binds_locally
+
+    def _target_binds_root(self, target: ast.AST) -> bool:
+        for sub in ast.walk(target):
+            if (
+                isinstance(sub, ast.Name)
+                and sub.id == self.root_name
+                and isinstance(getattr(sub, "ctx", None), (ast.Store, ast.Del))
+            ):
+                return True
+        return False
+
+    def _check_watched_span(self, node: ast.AST, fallback_len: int) -> None:
+        if not self.watch_spans or not self.current_shadowed or not hasattr(node, "lineno"):
+            return
+        span = SemanticImportTransformer._ast_span_to_char_coords(self.lines, node, fallback_len)
+        if span in self.watch_spans:
+            self.watched_span_shadowed = True
+
+    def _mark_outer_shadow(self) -> None:
+        self.current_shadowed = True
+        if not self.in_function_scope and not self.in_class_scope:
+            self.module_shadowed = True
+            self.enclosing_nonclass_shadowed = True
+
+    def visit_Module(self, node: ast.Module) -> None:
+        for stmt in node.body:
+            self.visit(stmt)
+
+    def _visit_func(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
+        for dec in node.decorator_list:
+            self.visit(dec)
+        for default in node.args.defaults:
+            self.visit(default)
+        for kw_default in node.args.kw_defaults:
+            if kw_default is not None:
+                self.visit(kw_default)
+        for arg in (
+            *getattr(node.args, "posonlyargs", []),
+            *node.args.args,
+            *node.args.kwonlyargs,
+        ):
+            if arg.annotation is not None:
+                self.visit(arg.annotation)
+        if node.args.vararg and node.args.vararg.annotation is not None:
+            self.visit(node.args.vararg.annotation)
+        if node.args.kwarg and node.args.kwarg.annotation is not None:
+            self.visit(node.args.kwarg.annotation)
+        if node.returns is not None:
+            self.visit(node.returns)
+
+        is_global, is_nonlocal, binds_locally = self._scan_function_scope(node)
+        if is_global:
+            body_shadowed = self.module_shadowed
+        elif is_nonlocal:
+            body_shadowed = self.enclosing_nonclass_shadowed
+        elif binds_locally:
+            body_shadowed = True
+        else:
+            body_shadowed = self.enclosing_nonclass_shadowed
+
+        prev_cur = self.current_shadowed
+        prev_enc = self.enclosing_nonclass_shadowed
+        prev_in_fn = self.in_function_scope
+        self.current_shadowed = body_shadowed
+        self.enclosing_nonclass_shadowed = body_shadowed
+        self.in_function_scope = True
+        try:
+            for stmt in node.body:
+                self.visit(stmt)
+        finally:
+            self.current_shadowed = prev_cur
+            self.enclosing_nonclass_shadowed = prev_enc
+            self.in_function_scope = prev_in_fn
+
+        if not self.in_function_scope and node.name == self.root_name:
+            self._mark_outer_shadow()
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+        self._visit_func(node)
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
+        self._visit_func(node)
+
+    def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        for child in [*node.decorator_list, *node.bases, *node.keywords]:
+            self.visit(child)
+
+        # Class body scopes do not leak to methods defined inside the class.
+        prev_cur = self.current_shadowed
+        prev_enc = self.enclosing_nonclass_shadowed
+        prev_in_fn = self.in_function_scope
+        prev_in_cls = self.in_class_scope
+        self.current_shadowed = prev_enc
+        self.in_function_scope = False
+        self.in_class_scope = True
+        try:
+            for stmt in node.body:
+                self.visit(stmt)
+        finally:
+            self.current_shadowed = prev_cur
+            self.enclosing_nonclass_shadowed = prev_enc
+            self.in_function_scope = prev_in_fn
+            self.in_class_scope = prev_in_cls
+
+        if not self.in_function_scope and node.name == self.root_name:
+            self._mark_outer_shadow()
+
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        for default in node.args.defaults:
+            self.visit(default)
+        for kw_default in node.args.kw_defaults:
+            if kw_default is not None:
+                self.visit(kw_default)
+
+        params = [
+            *getattr(node.args, "posonlyargs", []),
+            *node.args.args,
+            *node.args.kwonlyargs,
+        ]
+        if node.args.vararg:
+            params.append(node.args.vararg)
+        if node.args.kwarg:
+            params.append(node.args.kwarg)
+        param_shadowed = any(p.arg == self.root_name for p in params)
+
+        prev_cur = self.current_shadowed
+        prev_enc = self.enclosing_nonclass_shadowed
+        if param_shadowed:
+            self.current_shadowed = True
+            self.enclosing_nonclass_shadowed = True
+        try:
+            self.visit(node.body)
+        finally:
+            self.current_shadowed = prev_cur
+            self.enclosing_nonclass_shadowed = prev_enc
+
+    def _visit_comprehension(
+        self,
+        generators: list[ast.comprehension],
+        *exprs: Optional[ast.AST],
+    ) -> None:
+        prev_cur = self.current_shadowed
+        prev_enc = self.enclosing_nonclass_shadowed
+        comp_shadowed = prev_cur
+        try:
+            for idx, gen in enumerate(generators):
+                self.current_shadowed = prev_cur if idx == 0 else comp_shadowed
+                self.visit(gen.iter)
+                if self._target_binds_root(gen.target):
+                    comp_shadowed = True
+                self.current_shadowed = comp_shadowed
+                self.enclosing_nonclass_shadowed = comp_shadowed
+                for cond in gen.ifs:
+                    self.visit(cond)
+            self.current_shadowed = comp_shadowed
+            self.enclosing_nonclass_shadowed = comp_shadowed
+            for expr in exprs:
+                if expr is not None:
+                    self.visit(expr)
+        finally:
+            self.current_shadowed = prev_cur
+            self.enclosing_nonclass_shadowed = prev_enc
+
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        self._visit_comprehension(node.generators, node.elt)
+
+    def visit_SetComp(self, node: ast.SetComp) -> None:
+        self._visit_comprehension(node.generators, node.elt)
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        self._visit_comprehension(node.generators, node.elt)
+
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        self._visit_comprehension(node.generators, node.key, node.value)
+
+    def visit_Assign(self, node: ast.Assign) -> None:
+        self.visit(node.value)
+        for t in node.targets:
+            self.visit(t)
+        if not self.in_function_scope and any(self._target_binds_root(t) for t in node.targets):
+            self._mark_outer_shadow()
+
+    def visit_AnnAssign(self, node: ast.AnnAssign) -> None:
+        self.visit(node.annotation)
+        if node.value is not None:
+            self.visit(node.value)
+        self.visit(node.target)
+        if not self.in_function_scope and node.value is not None and self._target_binds_root(node.target):
+            self._mark_outer_shadow()
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        self.visit(node.value)
+        self.visit(node.target)
+        if not self.in_function_scope and self._target_binds_root(node.target):
+            self._mark_outer_shadow()
+
+    def visit_NamedExpr(self, node: ast.NamedExpr) -> None:
+        self.visit(node.value)
+        if not self.in_function_scope and node.target.id == self.root_name:
+            self._mark_outer_shadow()
+
+    def _visit_for(self, node: ast.For | ast.AsyncFor) -> None:
+        self.visit(node.iter)
+        if not self.in_function_scope and self._target_binds_root(node.target):
+            self._mark_outer_shadow()
+        for stmt in [*node.body, *node.orelse]:
+            self.visit(stmt)
+
+    def visit_For(self, node: ast.For) -> None:
+        self._visit_for(node)
+
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        self._visit_for(node)
+
+    def _visit_with(self, node: ast.With | ast.AsyncWith) -> None:
+        for item in node.items:
+            self.visit(item.context_expr)
+            if not self.in_function_scope and item.optional_vars is not None and self._target_binds_root(item.optional_vars):
+                self._mark_outer_shadow()
+        for stmt in node.body:
+            self.visit(stmt)
+
+    def visit_With(self, node: ast.With) -> None:
+        self._visit_with(node)
+
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        self._visit_with(node)
+
+    def visit_ExceptHandler(self, node: ast.ExceptHandler) -> None:
+        if node.type is not None:
+            self.visit(node.type)
+        if not self.in_function_scope and node.name == self.root_name:
+            self._mark_outer_shadow()
+        for stmt in node.body:
+            self.visit(stmt)
+
+    def visit_Import(self, node: ast.Import) -> None:
+        if not self.in_function_scope and any(self._is_shadowing_import(node, a) for a in node.names):
+            self._mark_outer_shadow()
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if not self.in_function_scope and any(self._is_shadowing_import(node, a) for a in node.names):
+            self._mark_outer_shadow()
+
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if self.watch_spans and self.current_shadowed and hasattr(node, "lineno"):
+            self._check_watched_span(node, len(self.target_module))
+        if len(self.parts) > 1 and getattr(node, "lineno", None) not in self.ignored:
+            curr: ast.AST = node
+            node_parts: list[str] = []
+            while isinstance(curr, ast.Attribute):
+                node_parts.append(curr.attr)
+                curr = curr.value
+            if isinstance(curr, ast.Name):
+                node_parts.append(curr.id)
+                if list(reversed(node_parts)) == self.parts:
+                    if not self.current_shadowed:
+                        self.matches.append(
+                            SemanticImportTransformer._ast_span_to_char_coords(
+                                self.lines, node, len(self.target_module)
+                            )
+                        )
+                    return
+        self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        if self.watch_spans and self.current_shadowed and hasattr(node, "lineno"):
+            self._check_watched_span(node, len(node.id))
+        if (
+            len(self.parts) == 1
+            and node.id == self.target_module
+            and getattr(node, "lineno", None) not in self.ignored
+            and not isinstance(getattr(node, "ctx", None), ast.Store)
+            and not self.current_shadowed
+        ):
+            self.matches.append(
+                SemanticImportTransformer._ast_span_to_char_coords(
+                    self.lines, node, len(self.target_module)
+                )
+            )
 
 
 class SemanticImportTransformer:
@@ -82,7 +487,7 @@ class SemanticImportTransformer:
         source: Optional[str] = None,
         source_lines: Optional[Sequence[str]] = None,
     ) -> list[tuple[int, int, int, int]]:
-        """Locate all AST references to target_module (e.g. 'app.legacy.crypto').
+        """Locate all unshadowed AST references to target_module (e.g. 'app.legacy.crypto').
 
         Requires ``source`` or ``source_lines`` to convert AST UTF-8 byte offsets
         into Python string character column indices.
@@ -98,41 +503,43 @@ class SemanticImportTransformer:
                 "'source_lines' to convert AST UTF-8 byte offsets to character columns."
             )
 
-        parts = target_module.split(".")
-        matches: list[tuple[int, int, int, int]] = []
-        ignored = ignore_lines or set()
+        finder = _ScopeAwareChainFinder(target_module, ignore_lines or set(), lines)
+        finder.visit(tree)
+        return finder.matches
 
-        for node in ast.walk(tree):
-            if getattr(node, "lineno", None) in ignored:
+    @staticmethod
+    def _other_import_binds_name(
+        tree: ast.AST,
+        target_node: ast.Import | ast.ImportFrom,
+        remaining_aliases: Sequence[ast.alias],
+        name: str,
+    ) -> bool:
+        """Return True if remaining aliases on target_node or another module import bind `name`."""
+        for alias in remaining_aliases:
+            if (alias.asname or alias.name.split(".")[0]) == name:
+                return True
+        for stmt in getattr(tree, "body", []):
+            if stmt is target_node:
                 continue
+            if isinstance(stmt, (ast.Import, ast.ImportFrom)):
+                for alias in stmt.names:
+                    if (alias.asname or alias.name.split(".")[0]) == name:
+                        return True
+        return False
 
-            # Case A: Multi-part attribute chain (e.g. app.legacy.crypto)
-            if len(parts) > 1 and isinstance(node, ast.Attribute):
-                curr: ast.AST = node
-                node_parts = []
-                while isinstance(curr, ast.Attribute):
-                    node_parts.append(curr.attr)
-                    curr = curr.value
-                if isinstance(curr, ast.Name):
-                    node_parts.append(curr.id)
-                    chain = list(reversed(node_parts))
-                    if chain == parts:
-                        matches.append(
-                            SemanticImportTransformer._ast_span_to_char_coords(
-                                lines, node, len(target_module)
-                            )
-                        )
-
-            # Case B: Single identifier (e.g. crypto)
-            elif len(parts) == 1 and isinstance(node, ast.Name) and node.id == target_module:
-                if not isinstance(getattr(node, "ctx", None), ast.Store):
-                    matches.append(
-                        SemanticImportTransformer._ast_span_to_char_coords(
-                            lines, node, len(target_module)
-                        )
-                    )
-
-        return matches
+    @staticmethod
+    def _all_spans_covered(
+        inner_spans: Sequence[tuple[int, int, int, int]],
+        outer_spans: Sequence[tuple[int, int, int, int]],
+    ) -> bool:
+        """Return True if every inner span starts/ends within at least one outer span."""
+        for il_s, ic_s, il_e, ic_e in inner_spans:
+            if not any(
+                (il_s, ic_s) >= (ol_s, oc_s) and (il_e, ic_e) <= (ol_e, oc_e)
+                for ol_s, oc_s, ol_e, oc_e in outer_spans
+            ):
+                return False
+        return True
 
     @staticmethod
     def detect_dynamic_constructs(tree: ast.AST) -> tuple[bool, bool, list[str]]:
@@ -440,9 +847,10 @@ class SemanticImportTransformer:
             alias = matching_alias
             # An unaliased dotted import binds the root, even when the leaf is redirected.
             prior_binding = alias.asname or alias.name.split(".")[0]
+            target_sym = new_symbol or symbol
             if symbol:
                 replacement_ref = alias.asname or alias.name.split(".")[-1]
-                redirected = f"from {eff_new_module} import {new_symbol or symbol} as {replacement_ref}"
+                redirected = f"from {eff_new_module} import {target_sym} as {replacement_ref}"
             else:
                 replacement_ref = alias.asname or eff_new_module
                 redirected = f"import {eff_new_module}"
@@ -450,37 +858,116 @@ class SemanticImportTransformer:
                     redirected += f" as {alias.asname}"
             bound_name_changed = prior_binding != replacement_ref.split(".")[0]
             path_changed = not alias.asname and alias.name != replacement_ref
+            ignored_stmt_lines = set(range(start_line, end_line + 1))
+
+            # If converting `import ...` to `from ... import sym as ref`, downstream `.sym`
+            # attribute accesses on the imported reference would become `ref.sym` (wrong semantics).
+            if symbol and target_sym:
+                current_ref = alias.asname or alias.name
+                attr_sym_spans = cls.find_attribute_chains(
+                    tree,
+                    f"{current_ref}.{target_sym}",
+                    ignore_lines=ignored_stmt_lines,
+                    source_lines=lines,
+                )
+                if attr_sym_spans:
+                    return ImportTransformationResult(
+                        modified_source=source,
+                        edits=[],
+                        safety=SafetyClassification.REQUIRES_ATTENTION,
+                        fixability=FixabilityStatus.BLOCKED,
+                        bound_name_changed=False,
+                        references_rewritten=0,
+                        explanation=(
+                            f"Cannot automatically rewrite 'import {alias.name}' to symbol "
+                            f"'{target_sym}' because downstream code accesses '.{target_sym}' "
+                            f"on '{current_ref}'."
+                        ),
+                        blocked_reason=f"Attribute access '.{target_sym}' incompatible with direct symbol import.",
+                    )
+
+            ref_spans: list[tuple[int, int, int, int]] = []
             if path_changed and rewrite_references:
                 ref_spans = cls.find_attribute_chains(
                     tree,
                     alias.name,
-                    ignore_lines=set(range(start_line, end_line + 1)),
+                    ignore_lines=ignored_stmt_lines,
                     source_lines=lines,
                 )
-                for r_line_s, r_col_s, r_line_e, r_col_e in ref_spans:
-                    orig_ref = (
-                        lines[r_line_s - 1][r_col_s:r_col_e]
-                        if r_line_s == r_line_e
-                        else "\n".join(
-                            [
-                                lines[r_line_s - 1][r_col_s:],
-                                *lines[r_line_s : r_line_e - 1],
-                                lines[r_line_e - 1][:r_col_e],
-                            ]
-                        )
+                # Block if rewriting to replacement_ref would be captured by a shadowed local name.
+                new_root = replacement_ref.split(".")[0]
+                if new_root != prior_binding and ref_spans:
+                    shadow_probe = _ScopeAwareChainFinder(
+                        new_root,
+                        ignored_stmt_lines,
+                        lines,
+                        watch_spans=set(ref_spans),
                     )
-                    ref_edits.append(
-                        FileEdit(
-                            file_path=Path(file_path),
-                            start_line=r_line_s,
-                            start_col=r_col_s,
-                            end_line=r_line_e,
-                            end_col=r_col_e,
-                            replacement=replacement_ref,
-                            original_text=orig_ref,
+                    shadow_probe.visit(tree)
+                    if shadow_probe.watched_span_shadowed:
+                        return ImportTransformationResult(
+                            modified_source=source,
+                            edits=[],
+                            safety=SafetyClassification.REQUIRES_ATTENTION,
+                            fixability=FixabilityStatus.BLOCKED,
+                            bound_name_changed=False,
+                            references_rewritten=0,
+                            explanation=(
+                                f"Cannot safely rewrite '{alias.name}' to '{replacement_ref}' "
+                                f"because '{new_root}' is shadowed in a referencing scope."
+                            ),
+                            blocked_reason=f"Target binding '{new_root}' shadowed at reference site.",
                         )
+
+            # Verify removing prior_binding does not leave dangling unrewritten NameError references.
+            if bound_name_changed and not cls._other_import_binds_name(
+                tree, node, remaining, prior_binding
+            ):
+                root_spans = cls.find_attribute_chains(
+                    tree,
+                    prior_binding,
+                    ignore_lines=ignored_stmt_lines,
+                    source_lines=lines,
+                )
+                if root_spans and not cls._all_spans_covered(root_spans, ref_spans):
+                    return ImportTransformationResult(
+                        modified_source=source,
+                        edits=[],
+                        safety=SafetyClassification.REQUIRES_ATTENTION,
+                        fixability=FixabilityStatus.BLOCKED,
+                        bound_name_changed=False,
+                        references_rewritten=0,
+                        explanation=(
+                            f"Cannot safely replace 'import {alias.name}' because unrewritten "
+                            f"references to '{prior_binding}' would raise NameError."
+                        ),
+                        blocked_reason=f"Dangling references to '{prior_binding}' after binding change.",
                     )
-                references_rewritten = len(ref_edits)
+
+            for r_line_s, r_col_s, r_line_e, r_col_e in ref_spans:
+                orig_ref = (
+                    lines[r_line_s - 1][r_col_s:r_col_e]
+                    if r_line_s == r_line_e
+                    else "\n".join(
+                        [
+                            lines[r_line_s - 1][r_col_s:],
+                            *lines[r_line_s : r_line_e - 1],
+                            lines[r_line_e - 1][:r_col_e],
+                        ]
+                    )
+                )
+                ref_edits.append(
+                    FileEdit(
+                        file_path=Path(file_path),
+                        start_line=r_line_s,
+                        start_col=r_col_s,
+                        end_line=r_line_e,
+                        end_col=r_col_e,
+                        replacement=replacement_ref,
+                        original_text=orig_ref,
+                    )
+                )
+            references_rewritten = len(ref_edits)
 
         # Safety classification
         if has_wildcard or has_dynamic:
@@ -1173,7 +1660,8 @@ class SourceCodeTransformer:
         existing_type_checking_if: Optional[ast.If] = None
         existing_tc_body_indent = "    "
 
-        # Detect imports only at module level.
+        # Check only direct module statements so moved imports don't inherit
+        # the control flow surrounding a nested TYPE_CHECKING guard.
         for statement in module_body:
             if (
                 isinstance(statement, ast.ImportFrom)
@@ -1196,46 +1684,27 @@ class SourceCodeTransformer:
                 ):
                     has_type_checking_import = True
 
-        # Traverse module execution scope without entering functions or classes.
-        def iter_module_scope_nodes(statement: ast.AST) -> Iterator[ast.AST]:
-            yield statement
-
-            if isinstance(
-                statement,
-                (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
-            ):
-                return
-
-            for child in ast.iter_child_nodes(statement):
-                yield from iter_module_scope_nodes(child)
-
-        # Find an existing guard, including guards inside module-level
-        # try/if/with blocks, but never function or class bodies.
-        for top_level_statement in module_body:
-            for n in iter_module_scope_nodes(top_level_statement):
-                if not isinstance(n, ast.If):
-                    continue
-
+            elif isinstance(statement, ast.If):
                 is_tc = (
-                    isinstance(n.test, ast.Name)
-                    and n.test.id == "TYPE_CHECKING"
+                    isinstance(statement.test, ast.Name)
+                    and statement.test.id == "TYPE_CHECKING"
                 ) or (
-                    isinstance(n.test, ast.Attribute)
-                    and n.test.attr == "TYPE_CHECKING"
+                    isinstance(statement.test, ast.Attribute)
+                    and statement.test.attr == "TYPE_CHECKING"
                 )
 
-                if is_tc and n.body:
-                    first_body = n.body[0]
+                if is_tc and statement.body:
+                    first_body = statement.body[0]
                     first_prefix = lines[first_body.lineno - 1][
                         :first_body.col_offset
                     ]
 
                     # Skip inline suites.
                     if (
-                        first_body.lineno != n.lineno
+                        first_body.lineno != statement.lineno
                         and not first_prefix.strip()
                     ):
-                        existing_type_checking_if = n
+                        existing_type_checking_if = statement
                         existing_tc_body_indent = first_prefix
 
         # 1. Compute removal / split edit for the target import.

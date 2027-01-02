@@ -154,6 +154,61 @@ mypy = "^1.0.0"
             with pytest.raises(SecurityTraversalError):
                 parser.parse_all()
 
+    def test_parse_all_validates_against_target_dir(self, tmp_path: Path) -> None:
+        """Issue #316: target_dir may be outside the workspace root, and is the boundary for includes."""
+        ws = tmp_path / "ws"
+        other = tmp_path / "other"
+        ws.mkdir()
+        other.mkdir()
+        (other / "requirements.txt").write_text("requests==2.31.0\n-r base.txt\n", encoding="utf-8")
+        (other / "base.txt").write_text("click==8.1.0\n", encoding="utf-8")
+        parser = ManifestParser(ws)
+
+        deps = parser.parse_all(target_dir=other)
+        assert deps.production == {"requests", "click"}
+
+        # A file of the workspace is still outside target_dir.
+        (ws / "secret.txt").write_text("flask\n", encoding="utf-8")
+        (other / "base.txt").write_text("-r ../ws/secret.txt\n", encoding="utf-8")
+        with pytest.raises(SecurityTraversalError):
+            parser.parse_all(target_dir=other)
+
+        # target_dir applies to that call only.
+        with pytest.raises(SecurityTraversalError):
+            parser.parse_requirements_file(other / "requirements.txt")
+
+    def test_included_requirements_files_are_manifest_sources(self, tmp_path: Path) -> None:
+        """Issue #316: files reached through -r are reported, each one once."""
+        root = tmp_path.resolve()
+        (root / "requirements.txt").write_text("-r requirements-base.txt\n-r pins/a.txt\n", encoding="utf-8")
+        (root / "requirements-base.txt").write_text("click\n", encoding="utf-8")
+        (root / "pins").mkdir()
+        (root / "pins" / "a.txt").write_text("flask\n-r b.txt\n", encoding="utf-8")
+        (root / "pins" / "b.txt").write_text("rich\n", encoding="utf-8")
+
+        deps = ManifestParser(root).parse_all()
+
+        assert deps.production == {"click", "flask", "rich"}
+        assert sorted(deps.manifest_sources) == sorted(
+            [
+                root / "requirements.txt",
+                root / "requirements-base.txt",
+                root / "pins" / "a.txt",
+                root / "pins" / "b.txt",
+            ]
+        )
+
+    def test_utf8_bom_is_stripped(self, tmp_path: Path) -> None:
+        """Issue #316: Windows editors may save manifests with a UTF-8 BOM."""
+        req = tmp_path / "requirements.txt"
+        req.write_text("requests==2.31.0\n", encoding="utf-8-sig")
+        setup_cfg = tmp_path / "setup.cfg"
+        setup_cfg.write_text("[options]\ninstall_requires =\n    click\n", encoding="utf-8-sig")
+        parser = ManifestParser(tmp_path)
+
+        assert parser.parse_requirements_file(req).production == {"requests"}
+        assert parser.parse_setup_cfg(setup_cfg).production == {"click"}
+
     def test_parse_requirements_file_allows_intra_workspace_parent_includes(
         self, tmp_path: Path
     ) -> None:
