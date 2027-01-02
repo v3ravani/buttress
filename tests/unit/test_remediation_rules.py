@@ -1,6 +1,7 @@
 """Unit tests for built-in architectural remediation rules."""
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -1776,3 +1777,106 @@ def test_remove_unused_forbidden_import_rejects_wildcard_import(tmp_path: Path, 
     assert proposal.fixability == FixabilityStatus.MANUAL
     assert "Wildcard" in (proposal.explanation or "")
 
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 695 type_params requires Python 3.12+")
+def test_lazy_import_wrapper_respects_pep695_type_params(
+    tmp_path: Path, mock_context
+) -> None:
+    """PEP 695 type_params bounds/constraints execute at def time and block lazy wrapping."""
+    from buttress.remediation.rules.builtin.lazy_import_wrapper import FunctionUsageFinder
+
+    code = (
+        "from pkg.bad import Helper\n\n"
+        "def foo[T: Helper](x: T) -> T:\n"
+        "    return Helper(x)\n"
+    )
+    finder = FunctionUsageFinder("Helper")
+    finder.visit(ast.parse(code))
+    assert finder.used_outside_functions is True
+
+    file_p = tmp_path / "pkg" / "mod.py"
+    file_p.parent.mkdir()
+    file_p.write_text(code, encoding="utf-8")
+
+    finding = Finding(
+        id="f_pep695_bound",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("pkg/mod.py"), line=1, column=0),
+        import_chain=("pkg.mod", "pkg.bad"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    assert rule.evaluate(finding, mock_context).fixability == FixabilityStatus.MANUAL
+
+
+_NESTED_UNUSED_IMPORTS = {
+    "try_body": ("try:\n    import bad\n    HAS_BAD = True\nexcept ImportError:\n    HAS_BAD = False\n", 2),
+    "except_handler": ("try:\n    HAS_BAD = False\nexcept ImportError:\n    import bad\n", 4),
+    "if_block": ("import sys\nif sys.platform == 'win32':\n    import bad\n", 3),
+    "type_checking": ("from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    import bad\n", 3),
+    "function": ("def f() -> None:\n    import bad\n", 2),
+    "class": ("class C:\n    import bad\n", 2),
+    "with_block": ("import contextlib\nwith contextlib.suppress(ImportError):\n    import bad\n", 3),
+}
+
+_NESTED_ANNOTATION_IMPORTS = {
+    "try_body": (
+        "try:\n    from pkg.bad import BadType\nexcept ImportError:\n    pass\n"
+        "def f(x: BadType) -> None: ...\n",
+        2,
+    ),
+    "if_block": (
+        "import sys\nif sys.platform == 'win32':\n    from pkg.bad import BadType\n"
+        "def f(x: BadType) -> None: ...\n",
+        3,
+    ),
+    "function": ("def f() -> None:\n    from pkg.bad import BadType\n    x: BadType\n", 2),
+    "class": ("class C:\n    from pkg.bad import BadType\n    x: BadType\n", 2),
+}
+
+
+def _nested_import_finding(tmp_path: Path, source: str, line: int, target: str) -> Finding:
+    (tmp_path / "mod.py").write_text(source, encoding="utf-8")
+    return Finding(
+        id="f_nested",
+        rule_name="forbidden_boundary",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message=f"Forbidden direct import: 'mod' imports '{target}'.",
+        location=SourceLocation(file_path=Path("mod.py"), line=line, column=4),
+        import_chain=("mod", target),
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "line"), list(_NESTED_UNUSED_IMPORTS.values()), ids=list(_NESTED_UNUSED_IMPORTS)
+)
+def test_remove_unused_import_rule_leaves_nested_imports_manual(
+    tmp_path: Path, mock_context, source: str, line: int
+):
+    finding = _nested_import_finding(tmp_path, source, line, "bad")
+    rule = RemoveUnusedForbiddenImportRule()
+
+    assert not rule.can_remediate(finding, mock_context)
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert not proposal.edits
+
+
+@pytest.mark.parametrize(
+    ("source", "line"), list(_NESTED_ANNOTATION_IMPORTS.values()), ids=list(_NESTED_ANNOTATION_IMPORTS)
+)
+def test_type_checking_guard_rule_leaves_nested_imports_manual(
+    tmp_path: Path, mock_context, source: str, line: int
+):
+    finding = _nested_import_finding(tmp_path, source, line, "pkg.bad")
+    rule = WrapTypeCheckingGuardRule()
+
+    assert not rule.can_remediate(finding, mock_context)
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert not proposal.edits
