@@ -210,13 +210,31 @@ def migrate_tach_toml(tach_dict: dict[str, Any]) -> dict[str, Any]:
     # Tach modules
     modules = tach_dict.get("modules", [])
     for m in modules:
+        depends_on: list[str] = []
+        deprecated_deps: list[dict[str, Any]] = []
+        for dep in m.get("depends_on", []):
+            if isinstance(dep, str):
+                depends_on.append(dep)
+            elif isinstance(dep, dict):
+                dep_path = dep.get("path")
+                if isinstance(dep_path, str) and dep_path:
+                    depends_on.append(dep_path)
+                    if dep.get("deprecated"):
+                        entry: dict[str, Any] = {"target": dep_path}
+                        for key in ("reason", "remove_by", "guidance"):
+                            if key in dep and dep[key] is not None:
+                                entry[key] = dep[key]
+                        deprecated_deps.append(entry)
+
         mod_entry: dict[str, Any] = {
             "path": m.get("path", ""),
-            "depends_on": list(m.get("depends_on", [])),
+            "depends_on": depends_on,
             "visibility": list(m.get("visibility", ["*"])),
             "is_utility": m.get("utility", False),
             "is_unchecked": m.get("unchecked", False),
         }
+        if deprecated_deps:
+            mod_entry["deprecated_dependencies"] = deprecated_deps
         if "cannot_depend_on" in m:
             mod_entry["cannot_depend_on"] = list(m["cannot_depend_on"])
         buttress_config["modules"].append(mod_entry)

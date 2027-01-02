@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Local LSP diagnostic adapter foundation (#5)**: Reuse project analysis for local, UTF-16 LSP diagnostic notifications, stale URI clearing and cancellation. This independent integration does not add a watch mode or full language server command. See [adapter documentation](docs/lsp-diagnostics.md).
 
 ### Fixed
+- **Tach `depends_on` Dict Normalization (#381)**: Updated `migrate_tach_toml()` in `src/buttress/configuration/migration.py` to extract `path` strings from dict entries in Tach `depends_on` and map `deprecated = true` entries (including optional `reason`, `remove_by`, and `guidance`) to `deprecated_dependencies`. Added regression test coverage in `tests/unit/test_migration_and_domains.py`.
 - Show the full module name in unused import removal proposals, including dotted imports with aliases (#380).
 - **Domain Config Prefix Canonicalization (#299)**: Updated `DomainConfigDiscovery.load_domain_file()` in `src/buttress/configuration/domain.py` to preserve root module paths matching `module_prefix` and `*`/`**` wildcards, and to canonicalize dot-relative `cannot_depend_on` entries like `depends_on`. Added regression tests in `tests/unit/test_migration_and_domains.py`.
 - Reject a configured `cache_dir` that resolves outside the project root, or onto the project root itself, before any cache or scan command creates, probes or clears it (#342).
