@@ -107,7 +107,7 @@ class SourceInventoryScanner:
                     try:
                         rel_proj_dir = d_path.relative_to(self.project_root).as_posix()
                     except ValueError:
-                        # Source root may point outside project_root in multi-repo setups
+                        # A workspace may use a source root elsewhere in the repository
                         rel_proj_dir = rel_src_dir
                     if (
                         self.spec.match_file(f"{rel_proj_dir}/")

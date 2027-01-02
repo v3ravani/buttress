@@ -90,6 +90,85 @@ def resolve_configured_baseline_path(
     return target_path
 
 
+DEFAULT_CACHE_SUBDIR = Path(".buttress") / "cache"
+
+
+def resolve_configured_cache_dir(
+    project_root: Path,
+    *,
+    cache_dir: Optional[str] = None,
+) -> Path:
+    """Resolve a configured cache directory strictly inside the project root.
+
+    A repository configuration is untrusted input, and ``buttress cache clear``
+    deletes this directory recursively, so a ``cache_dir`` that escapes the
+    project root is a configuration error rather than a path to honour. An
+    explicit ``--cache-dir`` from the command line is the caller's own choice
+    and does not go through here.
+    """
+    try:
+        canonical_root = project_root.resolve(strict=False)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ConfigurationError(
+            f"Could not resolve the project root '{project_root}': {exc}",
+            resource=str(project_root),
+            remediation="Run Buttress from a readable project directory.",
+        ) from exc
+
+    if cache_dir is None or (isinstance(cache_dir, str) and not cache_dir.strip()):
+        return canonical_root / DEFAULT_CACHE_SUBDIR
+
+    if not isinstance(cache_dir, str) or "\x00" in cache_dir:
+        raise ConfigurationError(
+            "Configured cache_dir must be a non-empty, valid path string.",
+            resource=str(canonical_root),
+            details={"setting": "cache_dir", "value": cache_dir},
+            remediation="Set cache_dir to a directory inside the project root.",
+        )
+
+    try:
+        raw_path = Path(cache_dir)
+        target_path = (raw_path if raw_path.is_absolute() else canonical_root / raw_path).resolve(
+            strict=False
+        )
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ConfigurationError(
+            f"Could not resolve configured cache_dir '{cache_dir}': {exc}",
+            resource=str(canonical_root),
+            details={"setting": "cache_dir", "value": cache_dir},
+            remediation="Set cache_dir to a valid directory inside the project root.",
+        ) from exc
+
+    try:
+        target_path = validate_safe_path(target_path, canonical_root)
+    except SecurityTraversalError as exc:
+        raise ConfigurationError(
+            f"Configured cache_dir '{cache_dir}' resolves outside "
+            f"the project root '{canonical_root}'.",
+            resource=str(canonical_root),
+            details={
+                "setting": "cache_dir",
+                "value": cache_dir,
+                "resolved_path": str(target_path),
+            },
+            remediation=(
+                "Set cache_dir to a directory inside the project root, "
+                "or pass --cache-dir to point at a location you choose explicitly."
+            ),
+        ) from exc
+
+    if target_path == canonical_root:
+        raise ConfigurationError(
+            f"Configured cache_dir '{cache_dir}' must be a directory inside the project root, "
+            "not the project root itself.",
+            resource=str(target_path),
+            details={"setting": "cache_dir", "value": cache_dir},
+            remediation="Set cache_dir to a subdirectory, for example '.buttress/cache'.",
+        )
+
+    return target_path
+
+
 class ContractType(str, Enum):
     """Supported built-in contract types."""
 
@@ -448,6 +527,10 @@ class ButtressConfig(BaseModel):
         default=None,
         description="Baseline configuration directives (e.g. path).",
     )
+
+    def get_cache_path(self, project_root: Path) -> Path:
+        """Resolve the effective cache directory strictly inside the project root."""
+        return resolve_configured_cache_dir(project_root, cache_dir=self.cache_dir)
 
     def get_baseline_path(self, project_root: Path) -> Path:
         """Resolve the effective baseline file path strictly inside the project root."""

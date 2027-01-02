@@ -71,6 +71,7 @@ def contracts_list(
             cfg = load_config(
                 found_cfg,
                 profile=profile,
+                project_root=project_root,
                 validate_semantics=False,
                 allow_plugins=allow_plugins,
             )

@@ -21,6 +21,7 @@ from buttress.configuration.loader import apply_env_overrides, load_config
 from buttress.configuration.models import ButtressConfig
 from buttress.configuration.validator import validate_configuration_semantics
 from buttress.domain.exceptions import ConfigurationError
+from buttress.utils.path_utils import resolve_configured_path
 
 
 def resolve_project_configuration(
@@ -53,6 +54,7 @@ def resolve_project_configuration(
         config = load_config(
             config_file,
             profile=effective_profile,
+            project_root=context.project_root,
             allow_plugins=effective_allow_plugins,
         )
     else:
@@ -82,13 +84,15 @@ def resolve_project_configuration(
                     rels.append(resolved_r.as_posix())
         config.source_roots = rels
 
+    # Auto-discovered roots are checked too, because a discovered 'src' can be a symlink
+    source_paths = [
+        resolve_configured_path(r, setting_name="source_roots", project_root=context.project_root)
+        for r in config.source_roots
+    ]
+
     # If project_packages not configured, discover them from source roots
     if not config.project_packages:
-        s_paths = [
-            context.project_root / r if r != "." else context.project_root
-            for r in config.source_roots
-        ]
-        config.project_packages = discover_project_packages(s_paths)
+        config.project_packages = discover_project_packages(source_paths)
 
     # Discover decentralized domain configurations if present
     try:
@@ -110,13 +114,11 @@ def resolve_project_configuration(
     # Propagate resolved strict policy onto application context
     context.strict = bool(config.strict)
 
-    # Apply configured cache_dir when CLI --cache-dir was not explicitly supplied
-    raw_cache_dir = config.cache_dir
-    if not getattr(context, "cache_dir_explicit", False) and raw_cache_dir:
-        cfg_cache = Path(raw_cache_dir)
-        if not cfg_cache.is_absolute():
-            cfg_cache = context.project_root / cfg_cache
-        context.cache_dir = cfg_cache
+    # Apply configured cache_dir when CLI --cache-dir was not explicitly supplied.
+    # The configured value is untrusted input and must stay inside the project
+    # root: `buttress cache clear` deletes this directory recursively.
+    if not getattr(context, "cache_dir_explicit", False) and config.cache_dir:
+        context.cache_dir = config.get_cache_path(context.project_root)
 
     return config, config_file
 

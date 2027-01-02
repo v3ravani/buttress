@@ -56,7 +56,12 @@ def configure_cmd(
         )
         raise click.exceptions.Exit(3)
 
-    config = load_config(config_file, profile=ctx.profile, allow_plugins=ctx.allow_plugins)
+    config = load_config(
+        config_file,
+        profile=ctx.profile,
+        project_root=ctx.project_root,
+        allow_plugins=ctx.allow_plugins,
+    )
 
     console.print(f"\n[bold cyan]Buttress Configuration Editor ({config_file.name})[/bold cyan]\n")
     console.print(f"Target Section: [bold magenta]{section.upper()}[/bold magenta]\n")

@@ -19,6 +19,7 @@ from buttress.analysis.scanner import ProjectScanner, ScanResult
 from buttress.analysis.stdlib import is_stdlib_module
 from buttress.application.context import ApplicationContext
 from buttress.configuration.models import ButtressConfig
+from buttress.utils.path_utils import resolve_configured_path
 
 
 @dataclass
@@ -82,8 +83,6 @@ class AnalysisService:
             self.scanner.cache_manager.enabled = False
 
         # Handle workspace-specific filtering (FIX 4)
-        scan_root = context.project_root
-        scan_config = config
         if workspace:
             if not config.workspaces:
                 raise ValueError(f"No workspaces defined in configuration; cannot select '{workspace}'.")
@@ -92,7 +91,11 @@ class AnalysisService:
                 known = [ws.name for ws in config.workspaces]
                 raise ValueError(f"Workspace '{workspace}' not found in configuration. Available workspaces: {known}")
             ws = matching_ws[0]
-            scan_root = (context.project_root / ws.path).resolve()
+            scan_root = resolve_configured_path(
+                ws.path,
+                setting_name=f"workspaces.{ws.name}.path",
+                project_root=context.project_root,
+            )
             if not scan_root.is_dir():
                 raise ValueError(f"Workspace '{workspace}' root path '{ws.path}' does not exist or is not a directory.")
             # Construct workspace-scoped config
@@ -102,8 +105,9 @@ class AnalysisService:
             if ws.source_roots:
                 update_fields["source_roots"] = list(ws.source_roots)
             scan_config = config.model_copy(update=update_fields)
+            return self.scanner.scan(scan_root, scan_config, boundary_root=context.project_root)
 
-        return self.scanner.scan(scan_root, scan_config)
+        return self.scanner.scan(context.project_root, config)
 
     @staticmethod
     def find_blocking_unresolved_imports(

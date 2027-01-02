@@ -230,7 +230,7 @@ class TestImpactService:
         # 4. Resolve project configuration and scan project
         if config is None:
             cfg_path = find_config_file(root)
-            config = load_config(cfg_path) if cfg_path else ButtressConfig()
+            config = load_config(cfg_path, project_root=root) if cfg_path else ButtressConfig()
 
         # Temporarily enable tests scanning and include tests/ so test->source edges resolve
         scan_cfg = config.model_copy(deep=True)
