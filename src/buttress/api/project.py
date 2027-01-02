@@ -17,7 +17,11 @@ from buttress.application.contract_service import ContractService
 from buttress.application.report_service import ReportService
 from buttress.application.sync_service import SyncService
 from buttress.application.test_impact_service import TestImpactResult, TestImpactService
-from buttress.configuration.models import ButtressConfig, resolve_configured_baseline_path
+from buttress.configuration.models import (
+    ButtressConfig,
+    resolve_configured_baseline_path,
+    resolve_configured_cache_dir,
+)
 from buttress.configuration.precedence import resolve_project_configuration
 from buttress.domain.baseline import Baseline, BaselineComparisonResult
 from buttress.domain.contract import EvaluationSummary
@@ -150,11 +154,7 @@ class Project:
                         reload_ctx, profile=self._profile
                     )
                     self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
-                cache_dir = (
-                    self._safe_project_subpath(self.config.cache_dir, "cache_dir")
-                    if self.config.cache_dir
-                    else (self.root / ".buttress" / "cache")
-                )
+                cache_dir = resolve_configured_cache_dir(self.root, cache_dir=self.config.cache_dir)
                 ctx = ApplicationContext(
                     project_root=self.root,
                     config_path=self.config_path,
@@ -993,7 +993,10 @@ class Project:
                         cleaned_str: Optional[str] = None
                     elif isinstance(raw_val, str):
                         cleaned_str = raw_val.strip()
-                        self._safe_project_subpath(cleaned_str, key)
+                        if key == "cache_dir":
+                            resolve_configured_cache_dir(self.root, cache_dir=cleaned_str)
+                        else:
+                            self._safe_project_subpath(cleaned_str, key)
                     else:
                         raise ConfigurationError(f"Setting '{key}' must be a string path or null.")
                     if key in env_overrides and cleaned_str != env_overrides[key]["value"]:
