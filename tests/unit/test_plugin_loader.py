@@ -445,3 +445,41 @@ def test_load_target_preserves_submodule_failure_error(
         for name in list(sys.modules):
             if name == pkg_name or name.startswith(f"{pkg_name}."):
                 sys.modules.pop(name, None)
+
+
+@pytest.mark.parametrize(
+    "hook_name",
+    ["register_remediation_rules", "register_remediations"],
+)
+def test_remediation_only_hook_plugin_loads_without_registry(
+    tmp_path: Path,
+    hook_name: str,
+) -> None:
+    """Remediation-only plugins pass validation when no registry is supplied.
+
+    Configuration validation loads plugins without a remediation registry, so
+    the hook must not be called there, but its presence alone is a valid
+    plugin contribution and must not raise PluginLoadError.
+    """
+    plugin_file = tmp_path / f"{hook_name}_plugin.py"
+    plugin_file.write_text(
+        f"""def {hook_name}(registry):
+    raise AssertionError("hook must not run without a remediation registry")
+""",
+        encoding="utf-8",
+    )
+
+    loader = PluginLoader(project_root=tmp_path)
+
+    assert loader.load_file(plugin_file.name) == []
+
+
+def test_empty_plugin_still_raises_without_registry(tmp_path: Path) -> None:
+    """A plugin with no contracts, rules, or hooks is still rejected."""
+    plugin_file = tmp_path / "empty_plugin.py"
+    plugin_file.write_text('"""No plugin contributions."""\n', encoding="utf-8")
+
+    loader = PluginLoader(project_root=tmp_path)
+
+    with pytest.raises(PluginLoadError, match="No valid concrete BaseContract subclasses"):
+        loader.load_file("empty_plugin.py")

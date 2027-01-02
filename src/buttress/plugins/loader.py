@@ -401,7 +401,15 @@ class PluginLoader:
                     rule_inst = self._register_remediation_rule(obj, source)
                     discovered_rules.append(rule_inst)
 
-        if not discovered_contracts and not discovered_rules and not hook_executed:
+        # A remediation hook is a valid plugin contribution even when this
+        # loader has no remediation registry to execute it against, as in
+        # configuration validation. The hook runs when a registry is present.
+        if (
+            not discovered_contracts
+            and not discovered_rules
+            and not hook_executed
+            and not has_remediation_hook
+        ):
             raise PluginLoadError(
                 source,
                 f"No valid concrete BaseContract subclasses or BaseRemediationRule subclasses found in '{source}'.",
