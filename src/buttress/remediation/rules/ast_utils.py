@@ -156,6 +156,15 @@ def analyze_symbol_usage(tree: ast.AST, symbol: str) -> SymbolUsageVisitor:
     return visitor
 
 
+def is_top_level_import(tree: ast.Module, import_node: ast.stmt) -> bool:
+    """Return True only when import_node sits directly in the module body.
+
+    Imports nested in ``try``, ``if``, ``with``, function or class blocks are conditional or
+    scoped, so removing or moving them can change runtime behaviour.
+    """
+    return import_node in tree.body
+
+
 def extract_imported_symbol(
     node: ast.AST,
     target_line: int,

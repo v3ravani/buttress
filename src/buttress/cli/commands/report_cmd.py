@@ -8,6 +8,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.application.analysis_service import AnalysisService
@@ -99,13 +100,13 @@ def report_cmd(
         if output_file:
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text(json_str, encoding="utf-8")
-            console.print(f"Report saved to [green]{output_file}[/green]")
+            console.print(f"Report saved to [green]{escape(str(output_file))}[/green]")
         else:
             click.echo(json_str)
         return
 
     # Terminal report
-    console.print(f"\n[bold cyan]Dependency Report for '{module_name}'[/bold cyan]\n")
+    console.print(f"\n[bold cyan]Dependency Report for '{escape(module_name)}'[/bold cyan]\n")
 
     if show_deps:
         table_deps = Table(title=f"Direct Dependencies ({len(deps)})", header_style="bold green")
