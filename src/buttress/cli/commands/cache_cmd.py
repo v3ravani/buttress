@@ -68,7 +68,12 @@ def _assert_clear_target_is_deletable(ctx: ApplicationContext, cache_dir: Path) 
             remediation="Set cache_dir to a directory inside the project.",
         )
 
-    if target == Path.home().resolve(strict=False):
+    try:
+        home_dir: Path | None = Path.home().resolve(strict=False)
+    except (OSError, RuntimeError, ValueError):
+        home_dir = None
+
+    if home_dir is not None and target == home_dir:
         raise ConfigurationError(
             f"Refusing to clear the cache at '{target}': that is the home directory.",
             resource=str(target),

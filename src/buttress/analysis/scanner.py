@@ -21,6 +21,7 @@ from buttress.domain.import_statement import ImportStatement
 from buttress.domain.module import Project
 from buttress.domain.suppression import Suppression
 from buttress.infrastructure.cache.manager import CacheManager
+from buttress.utils.path_utils import resolve_configured_path
 
 
 @dataclass
@@ -53,11 +54,22 @@ class ProjectScanner:
         self.external_resolver = external_resolver or ExternalDependencyResolver()
         self.cache_manager = cache_manager
 
-    def scan(self, project_root: Path, config: ButtressConfig) -> ScanResult:
-        """Execute complete static analysis scan across configured source roots."""
+    def scan(
+        self,
+        project_root: Path,
+        config: ButtressConfig,
+        *,
+        boundary_root: Optional[Path] = None,
+    ) -> ScanResult:
+        """Execute complete static analysis scan across configured source roots.
+
+        Source roots must stay within boundary_root, which defaults to project_root. A workspace
+        scan passes the repository root, so a workspace can use a source root next to it.
+        """
         root = project_root.resolve()
+        boundary = boundary_root.resolve() if boundary_root is not None else root
         source_paths = [
-            (root / r).resolve() if r != "." else root
+            resolve_configured_path(r, setting_name="source_roots", project_root=boundary, base_dir=root)
             for r in config.source_roots
         ] or [root]
 

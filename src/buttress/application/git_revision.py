@@ -14,6 +14,7 @@ from buttress.configuration.discovery import discover_source_roots
 from buttress.configuration.models import ButtressConfig
 from buttress.domain.exceptions import VcsError
 from buttress.infrastructure.vcs.git_adapter import GitAdapter
+from buttress.utils.path_utils import resolve_configured_path
 
 
 def scan_git_revision(
@@ -67,6 +68,15 @@ def scan_git_revision(
             return None
 
         scan_config = config.model_copy(deep=True)
+        # An absolute root names the working tree, so point it at the same place in the snapshot
+        scan_config.source_roots = [
+            resolve_configured_path(r, setting_name="source_roots", project_root=repo_dir)
+            .relative_to(repo_dir.resolve())
+            .as_posix()
+            if Path(r).is_absolute()
+            else r
+            for r in scan_config.source_roots
+        ]
         if include_tests and not scan_config.source_roots:
             discovered_roots = discover_source_roots(snapshot_root)
             scan_config.source_roots = [

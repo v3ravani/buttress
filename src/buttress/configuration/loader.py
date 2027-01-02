@@ -17,7 +17,8 @@ from pydantic import ValidationError
 
 from buttress.configuration.models import ButtressConfig
 from buttress.configuration.validator import validate_configuration_semantics
-from buttress.domain.exceptions import ConfigurationError
+from buttress.domain.exceptions import ConfigurationError, SecurityTraversalError
+from buttress.utils.path_utils import validate_safe_path
 
 if TYPE_CHECKING:
     from buttress.contracts.registry import ContractRegistry
@@ -154,9 +155,11 @@ def _load_merged_toml_dict(
     visited: set[Path],
     *,
     raw_override: Optional[dict[str, Any]] = None,
+    allowed_root: Optional[Path] = None,
 ) -> dict[str, Any]:
     """Recursively load and merge included TOML configuration dictionaries."""
     canonical_path = file_path.resolve()
+    boundary = allowed_root.resolve() if allowed_root is not None else canonical_path.parent
     if canonical_path in visited:
         raise ConfigurationError(
             f"Circular configuration include detected: '{canonical_path}'",
@@ -182,13 +185,26 @@ def _load_merged_toml_dict(
                 f"Invalid include entry {inc_str!r} in '{canonical_path}'.",
                 resource=str(canonical_path),
             )
-        inc_path = (config_dir / inc_str).resolve()
+        raw_inc = Path(inc_str)
+        candidate_inc = raw_inc if raw_inc.is_absolute() else (config_dir / raw_inc)
+        try:
+            inc_path = validate_safe_path(candidate_inc, boundary)
+        except SecurityTraversalError as exc:
+            raise ConfigurationError(
+                f"Included configuration file '{inc_str}' must stay within '{boundary}'.",
+                resource=str(canonical_path),
+                remediation="Use a relative path inside the project repository.",
+            ) from exc
         if not inc_path.is_file():
             raise ConfigurationError(
                 f"Included configuration file '{inc_str}' not found at '{inc_path}'.",
                 resource=str(canonical_path),
             )
-        inc_buttress = _load_merged_toml_dict(inc_path, next_visited)
+        inc_buttress = _load_merged_toml_dict(
+            inc_path,
+            next_visited,
+            allowed_root=boundary,
+        )
         merged_data = deep_merge_dicts(merged_data, inc_buttress)
 
     return deep_merge_dicts(merged_data, buttress_dict)
@@ -202,11 +218,17 @@ def load_config(
     raw_override: Optional[dict[str, Any]] = None,
     registry: Optional[ContractRegistry] = None,
     validate_semantics: bool = True,
+    project_root: Optional[Path] = None,
 ) -> ButtressConfig:
     """Load, merge includes/profiles/env, validate, and return typed ButtressConfig."""
     visited = visited_files or set()
     canonical_path = file_path.resolve()
-    merged_data = _load_merged_toml_dict(canonical_path, visited, raw_override=raw_override)
+    merged_data = _load_merged_toml_dict(
+        canonical_path,
+        visited,
+        raw_override=raw_override,
+        allowed_root=project_root,
+    )
 
     # Apply profile if requested
     if profile:

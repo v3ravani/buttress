@@ -17,7 +17,11 @@ from buttress.application.contract_service import ContractService
 from buttress.application.report_service import ReportService
 from buttress.application.sync_service import SyncService
 from buttress.application.test_impact_service import TestImpactResult, TestImpactService
-from buttress.configuration.models import ButtressConfig, resolve_configured_baseline_path
+from buttress.configuration.models import (
+    ButtressConfig,
+    resolve_configured_baseline_path,
+    resolve_configured_cache_dir,
+)
 from buttress.configuration.precedence import resolve_project_configuration
 from buttress.domain.baseline import Baseline, BaselineComparisonResult
 from buttress.domain.contract import EvaluationSummary
@@ -33,6 +37,7 @@ from buttress.remediation.models import (
     VerificationResult,
 )
 from buttress.remediation.service import RemediationService
+from buttress.utils.path_utils import resolve_configured_path
 
 logger = logging.getLogger(__name__)
 
@@ -149,11 +154,7 @@ class Project:
                         reload_ctx, profile=self._profile
                     )
                     self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
-                cache_dir = (
-                    self._safe_project_subpath(self.config.cache_dir, "cache_dir")
-                    if self.config.cache_dir
-                    else (self.root / ".buttress" / "cache")
-                )
+                cache_dir = resolve_configured_cache_dir(self.root, cache_dir=self.config.cache_dir)
                 ctx = ApplicationContext(
                     project_root=self.root,
                     config_path=self.config_path,
@@ -426,6 +427,7 @@ class Project:
                             cfg_file.resolve(),
                             set(),
                             raw_override=raw,
+                            allowed_root=self.root,
                         )
                         existing_names |= {
                             c["name"]
@@ -443,6 +445,7 @@ class Project:
                             cfg_file.resolve(),
                             set(),
                             raw_override=raw,
+                            allowed_root=self.root,
                         )
                     profiles = merged_data.get("profiles", {})
                     profile_override = profiles.get(self._profile) if isinstance(profiles, dict) else None
@@ -862,19 +865,7 @@ class Project:
         return overrides
 
     def _safe_project_subpath(self, rel_or_abs: str, field_name: str) -> Path:
-        raw = Path(rel_or_abs)
-        resolved = raw.resolve() if raw.is_absolute() else (self.root / raw).resolve()
-        try:
-            resolved.relative_to(self.root)
-        except ValueError as exc:
-            from buttress.domain.exceptions import ConfigurationError
-
-            raise ConfigurationError(
-                f"Setting '{field_name}' path '{rel_or_abs}' must stay within project root '{self.root}'.",
-                resource=str(rel_or_abs),
-                remediation="Use a relative path inside the project repository.",
-            ) from exc
-        return resolved
+        return resolve_configured_path(rel_or_abs, setting_name=field_name, project_root=self.root)
 
     def get_settings_payload(self) -> dict[str, Any]:
         """Return effective settings, TOML persisted values, env overrides, and read-only metadata."""
@@ -1002,7 +993,10 @@ class Project:
                         cleaned_str: Optional[str] = None
                     elif isinstance(raw_val, str):
                         cleaned_str = raw_val.strip()
-                        self._safe_project_subpath(cleaned_str, key)
+                        if key == "cache_dir":
+                            resolve_configured_cache_dir(self.root, cache_dir=cleaned_str)
+                        else:
+                            self._safe_project_subpath(cleaned_str, key)
                     else:
                         raise ConfigurationError(f"Setting '{key}' must be a string path or null.")
                     if key in env_overrides and cleaned_str != env_overrides[key]["value"]:
@@ -1038,6 +1032,7 @@ class Project:
                 profile=self._profile,
                 raw_override=parsed_toml,
                 validate_semantics=False,
+                project_root=self.root,
             )
 
             test_registry = ContractRegistry(discover_entrypoints=True)

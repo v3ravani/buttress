@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
+from buttress.api.project import Project
 from buttress.cli.entrypoint import cli
 from buttress.configuration.models import ButtressConfig
 from buttress.domain.exceptions import ConfigurationError
@@ -78,11 +79,11 @@ def test_config_cache_dir_outside_the_project_is_rejected(
     root = tmp_path / "project"
     root.mkdir()
     if case == "traversal":
-        # Built from tmp_path so the case stays absolute on Windows too.
         cache_dir = "../outside"
     elif case == "nested-traversal":
         cache_dir = "../../outside/cache"
     else:
+        # Built from tmp_path so the case stays absolute on Windows too.
         cache_dir = str(tmp_path / "outside-cache")
     _write_project(root, cache_dir=cache_dir)
 
@@ -188,3 +189,83 @@ def test_explicit_cache_dir_at_root_or_home_is_refused(
 
     assert result.exit_code == 3, result.output
     assert target.exists()
+
+
+@pytest.mark.parametrize("subcommand", ["status", "verify"])
+def test_cache_status_and_verify_fail_closed_for_outside_config(
+    tmp_path: Path, subcommand: str
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    _write_project(root, cache_dir="../outside")
+
+    result = _invoke(root, subcommand)
+
+    assert result.exit_code == 3, result.output
+    assert not outside.exists()
+
+
+@pytest.mark.parametrize("top_command", ["scan", "check"])
+def test_scan_and_check_fail_closed_for_outside_config(
+    tmp_path: Path, top_command: str
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    outside = tmp_path / "outside"
+    _write_project(root, cache_dir="../outside")
+
+    result = CliRunner(env={"COLUMNS": "400"}).invoke(
+        cli, ["--root", str(root), top_command]
+    )
+
+    assert result.exit_code == 3, result.output
+    assert not outside.exists()
+
+
+def test_sdk_matches_cli_for_project_root_and_outside_cache_dir(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    _write_project(root, cache_dir=".")
+
+    with pytest.raises(ConfigurationError):
+        Project.open(root)
+
+    proj = Project(root=root, config=ButtressConfig(cache_dir="."))
+    with pytest.raises(ConfigurationError):
+        proj.scan()
+
+    with pytest.raises(ConfigurationError):
+        proj.update_settings({"cache_dir": "."})
+
+    with pytest.raises(ConfigurationError):
+        proj.update_settings({"cache_dir": "../outside"})
+
+
+def test_nul_byte_cache_dir_is_rejected(tmp_path: Path) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+
+    with pytest.raises(ConfigurationError):
+        ButtressConfig(cache_dir="cache\x00dir").get_cache_path(root)
+
+
+def test_cache_clear_works_when_home_cannot_be_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "project"
+    root.mkdir()
+    _write_project(root, cache_dir="state/cache")
+    cache_dir = root / "state" / "cache"
+    cache_dir.mkdir(parents=True)
+    (cache_dir / "metadata.sqlite3").write_text("x", encoding="utf-8")
+
+    def _no_home() -> Path:
+        raise RuntimeError("Could not determine home directory.")
+
+    monkeypatch.setattr(Path, "home", staticmethod(_no_home))
+
+    result = _invoke(root, "clear")
+
+    assert result.exit_code == 0, result.output
+    assert not cache_dir.exists()
