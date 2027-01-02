@@ -554,10 +554,12 @@ class ManifestParser:
         else:
             return None
 
-        cleaned = _INLINE_COMMENT_RE.sub("", raw_target.strip()).strip()
-        if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
-            cleaned = cleaned[1:-1].strip()
-        return cleaned
+        target = raw_target.strip()
+        # A whitespace-prefixed hash inside a quoted filename is part of the path.
+        quoted = re.fullmatch(r"""(["'])(.*?)\1(?:\s+#.*)?""", target)
+        if quoted:
+            return quoted.group(2).strip()
+        return _INLINE_COMMENT_RE.sub("", target).strip()
 
     def _extract_req_name(self, req_str: str, manifest_path: Path) -> Optional[str]:
         """Extract clean distribution name from requirement specification."""
