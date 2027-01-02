@@ -155,6 +155,96 @@ def test_cli_fix_list_all_applies(repo_with_violation: Path):
     assert "forbidden_module" not in service_src
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fix", "--scope", "file"],
+        ["fix", "--scope", "FILE"],
+        ["fix", "--scope", "file", "--file", "   "],
+    ],
+)
+def test_cli_fix_file_scope_requires_file(repo_with_violation: Path, args: list[str]):
+    runner = CliRunner()
+
+    res = runner.invoke(
+        cli,
+        ["--root", str(repo_with_violation), *args],
+    )
+
+    assert res.exit_code == 2
+    assert "--scope file requires the --file option." in res.output
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["fix", "--scope", "contract"],
+        ["fix", "--scope", "CONTRACT"],
+        ["fix", "--scope", "contract", "--contract", "   "],
+    ],
+)
+def test_cli_fix_contract_scope_requires_contract(repo_with_violation: Path, args: list[str]):
+    runner = CliRunner()
+
+    res = runner.invoke(
+        cli,
+        ["--root", str(repo_with_violation), *args],
+    )
+
+    assert res.exit_code == 2
+    assert "--scope contract requires the --contract option." in res.output
+
+
+def test_cli_fix_shows_conflicts_without_eligible_proposals(
+    repo_with_violation: Path,
+):
+    from unittest.mock import patch
+
+    from buttress.remediation.models import (
+        FileEdit,
+        FixabilityStatus,
+        RemediationPlan,
+        RemediationProposal,
+        RemediationScope,
+        SafetyClassification,
+    )
+
+    blocked_proposal = RemediationProposal(
+        proposal_id="p_blocked",
+        finding_id="f_blocked",
+        rule_id="r_blocked",
+        rule_name="Blocked Rule",
+        fixability=FixabilityStatus.AUTOMATIC,
+        safety=SafetyClassification.SAFE,
+        explanation="This fix is blocked.",
+        file_path="src/pkg/service.py",
+        edits=(FileEdit(Path("src/pkg/service.py"), 1, 0, 1, 1, "", "x"),),
+        blocked_reason="Fix blocked due to conflict.",
+    )
+
+    plan = RemediationPlan(
+        plan_id="plan_conflict",
+        created_at=0.0,
+        scope=RemediationScope.PROJECT,
+        proposals=(blocked_proposal,),
+        conflicts=("Two proposed fixes overlap.",),
+    )
+
+    with patch(
+        "buttress.api.project.Project.evaluate_remediations",
+        return_value=plan,
+    ):
+        res = CliRunner().invoke(
+            cli,
+            ["--root", str(repo_with_violation), "fix", "--preview"],
+        )
+
+    assert res.exit_code == 0, res.output
+    assert "Warnings / Conflicts Detected:" in res.output
+    assert "Two proposed fixes overlap." in res.output
+    assert "No automatically fixable violations" in res.output
+
+
 def test_rest_api_remediations_return_422_on_strict_unresolved_import(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

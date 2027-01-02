@@ -113,6 +113,17 @@ def fix_cmd(
     include_stale: bool,
 ) -> None:
     """Preview, apply, or undo architectural repairs for contract violations."""
+    scope = scope.lower()
+    if file_filter is not None:
+        file_filter = file_filter.strip()
+    if contract_filter is not None:
+        contract_filter = contract_filter.strip()
+
+    if scope == "file" and not file_filter:
+        raise click.UsageError("--scope file requires the --file option.")
+
+    if scope == "contract" and not contract_filter:
+        raise click.UsageError("--scope contract requires the --contract option.")
     project = Project.open(root=app_ctx.project_root, config=app_ctx.config_path, profile=app_ctx.profile)
 
     # 1. Handle Undo Mode
@@ -208,6 +219,10 @@ def fix_cmd(
 
     # 5. Handle Preview Mode
     if preview or apply or all_mode:
+        if plan.has_conflicts:
+            console.print("[bold red]Warnings / Conflicts Detected:[/bold red]")
+            for c in plan.conflicts:
+                console.print(f"  [red]![/red] {escape(str(c))}")
         eligible = plan.eligible_proposals
         if not eligible:
             console.print("[yellow]No automatically fixable violations found in the selected scope.[/yellow]")
@@ -223,11 +238,6 @@ def fix_cmd(
                 syntax = Syntax(p.diff.unified_diff, "diff", theme="monokai", line_numbers=False)
                 console.print(syntax)
                 console.print(f"[dim]Lines Added: +{p.diff.added_lines} | Lines Removed: -{p.diff.removed_lines}[/dim]\n")
-
-        if plan.has_conflicts:
-            console.print("[bold red]Warnings / Conflicts Detected:[/bold red]")
-            for c in plan.conflicts:
-                console.print(f"  [red]![/red] {escape(str(c))}")
 
         # If preview only, stop here
         if preview and not apply and not all_mode:

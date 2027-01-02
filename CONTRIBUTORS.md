@@ -39,6 +39,7 @@ Please follow these rules when updating this file:
 - [ishannkc](https://github.com/ishannkc)
 - [jay23606](https://github.com/jay23606)
 - [Jayz-yu](https://github.com/Jayz-yu)
+- [kallamswethanareddy](https://github.com/kallamswethanareddy)
 - [Krish231204](https://github.com/Krish231204)
 - [kunaltaydetayde7552-ship-it](https://github.com/kunaltaydetayde7552-ship-it)
 - [lw-liuwang](https://github.com/lw-liuwang)
