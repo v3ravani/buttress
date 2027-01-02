@@ -111,8 +111,9 @@ def resolve_project_configuration(
         # Ignore non-configuration domain discovery errors (e.g. unreadable paths)
         pass
 
-    # Propagate resolved strict policy onto application context
-    context.strict = bool(config.strict)
+       # Fill in the configured strict policy only when the caller did not set one
+    if context.strict is None:
+        context.strict = bool(config.strict)
 
     # Apply configured cache_dir when CLI --cache-dir was not explicitly supplied.
     # The configured value is untrusted input and must stay inside the project
