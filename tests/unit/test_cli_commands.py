@@ -1060,7 +1060,11 @@ class TestRichMarkupEscapeIssue309:
     ) -> None:
         from buttress.cli.commands import doctor_cmd
 
-        def _boom(config_file: Path, profile: str | None = None) -> object:
+        def _boom(
+            config_file: Path,
+            profile: str | None = None,
+            project_root: Path | None = None,
+        ) -> object:
             raise RuntimeError("bad [tool.buttress] and [/tag]")
 
         monkeypatch.setattr(doctor_cmd, "load_config", _boom)

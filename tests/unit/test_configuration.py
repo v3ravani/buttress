@@ -149,6 +149,118 @@ forbidden_modules = ["d"]
         names = {c["name"] for c in config.contracts}
         assert names == {"Extra Rule", "Main Rule"}
 
+    def test_load_with_nested_and_parent_includes_inside_project_root(self, tmp_path: Path) -> None:
+        shared = tmp_path / "shared.toml"
+        shared.write_text('strict = true\n', encoding="utf-8")
+
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        sub_dir = cfg_dir / "nested"
+        sub_dir.mkdir()
+        leaf = sub_dir / "leaf.toml"
+        leaf.write_text(
+            """
+[[contracts]]
+name = "Leaf Rule"
+type = "forbidden"
+source_modules = ["a"]
+forbidden_modules = ["b"]
+""",
+            encoding="utf-8",
+        )
+        main_file = cfg_dir / "buttress.toml"
+        main_file.write_text(
+            'includes = ["../shared.toml", "nested/leaf.toml"]\n',
+            encoding="utf-8",
+        )
+
+        config = load_config(main_file, project_root=tmp_path)
+        assert config.strict is True
+        assert [c["name"] for c in config.contracts] == ["Leaf Rule"]
+
+    def test_load_rejects_relative_parent_traversal_include(self, tmp_path: Path) -> None:
+        project_dir = tmp_path / "project"
+        project_dir.mkdir()
+        outside = tmp_path / "outside.toml"
+        outside.write_text("strict = false\n", encoding="utf-8")
+
+        main_file = project_dir / "buttress.toml"
+        main_file.write_text('includes = ["../outside.toml"]\nstrict = true\n', encoding="utf-8")
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file)
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file, project_root=project_dir)
+
+    def test_load_rejects_absolute_external_include(self, tmp_path: Path) -> None:
+        project_dir = tmp_path / "project"
+        project_dir.mkdir()
+        outside = tmp_path / "outside.toml"
+        outside.write_text("strict = false\n", encoding="utf-8")
+
+        main_file = project_dir / "buttress.toml"
+        main_file.write_text(
+            f"includes = [{json.dumps(str(outside.resolve()))}]\n",
+            encoding="utf-8",
+        )
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file, project_root=project_dir)
+
+    def test_load_rejects_missing_external_include_without_existence_leak(self, tmp_path: Path) -> None:
+        project_dir = tmp_path / "project"
+        project_dir.mkdir()
+
+        main_file = project_dir / "buttress.toml"
+        main_file.write_text('includes = ["../does_not_exist.toml"]\n', encoding="utf-8")
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file, project_root=project_dir)
+
+    def test_load_rejects_transitive_include_traversal(self, tmp_path: Path) -> None:
+        project_dir = tmp_path / "project"
+        cfg_dir = project_dir / "configs"
+        cfg_dir.mkdir(parents=True)
+        outside = tmp_path / "outside.toml"
+        outside.write_text("strict = false\n", encoding="utf-8")
+
+        nested = cfg_dir / "nested.toml"
+        nested.write_text('includes = ["../../outside.toml"]\n', encoding="utf-8")
+
+        main_file = project_dir / "buttress.toml"
+        main_file.write_text('includes = ["configs/nested.toml"]\n', encoding="utf-8")
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file, project_root=project_dir)
+
+    def test_load_rejects_symlink_include_escaping_root(self, tmp_path: Path) -> None:
+        project_dir = tmp_path / "project"
+        project_dir.mkdir()
+        outside = tmp_path / "outside.toml"
+        outside.write_text("strict = false\n", encoding="utf-8")
+
+        link = project_dir / "escape.toml"
+        try:
+            link.symlink_to(outside)
+        except OSError as exc:
+            pytest.skip(f"Symlinks unavailable in this environment: {exc}")
+
+        main_file = project_dir / "buttress.toml"
+        main_file.write_text('includes = ["escape.toml"]\n', encoding="utf-8")
+
+        with pytest.raises(ConfigurationError, match="must stay within"):
+            load_config(main_file, project_root=project_dir)
+
+    def test_load_circular_include_still_rejected(self, tmp_path: Path) -> None:
+        a_file = tmp_path / "a.toml"
+        b_file = tmp_path / "b.toml"
+        a_file.write_text('includes = ["b.toml"]\n', encoding="utf-8")
+        b_file.write_text('includes = ["a.toml"]\n', encoding="utf-8")
+
+        with pytest.raises(ConfigurationError, match="Circular configuration include"):
+            load_config(a_file, project_root=tmp_path)
+
     def test_load_with_profile(self, tmp_path: Path) -> None:
         cfg_file = tmp_path / "buttress.toml"
         cfg_file.write_text(

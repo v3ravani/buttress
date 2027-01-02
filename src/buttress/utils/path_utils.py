@@ -28,6 +28,12 @@ def _resolve_strict(path: Path | str) -> Path:
 
 def _resolve_contained_paths(target_path: Path | str, base_dir: Path | str) -> tuple[Path, Path]:
     """Resolve target_path and base_dir strictly and verify target resides within base_dir."""
+    if "\x00" in str(target_path) or "\x00" in str(base_dir):
+        raise SecurityTraversalError(
+            path=str(target_path),
+            base_dir=str(base_dir),
+            reason="Path contains embedded NUL byte.",
+        )
     try:
         base = _resolve_strict(base_dir)
         target = _resolve_strict(target_path)

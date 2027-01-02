@@ -427,6 +427,7 @@ class Project:
                             cfg_file.resolve(),
                             set(),
                             raw_override=raw,
+                            allowed_root=self.root,
                         )
                         existing_names |= {
                             c["name"]
@@ -444,6 +445,7 @@ class Project:
                             cfg_file.resolve(),
                             set(),
                             raw_override=raw,
+                            allowed_root=self.root,
                         )
                     profiles = merged_data.get("profiles", {})
                     profile_override = profiles.get(self._profile) if isinstance(profiles, dict) else None
@@ -1027,6 +1029,7 @@ class Project:
                 profile=self._profile,
                 raw_override=parsed_toml,
                 validate_semantics=False,
+                project_root=self.root,
             )
 
             test_registry = ContractRegistry(discover_entrypoints=True)

@@ -67,7 +67,7 @@ def contracts_list(
     found_cfg = find_config_file(project_root, config_path)
     if found_cfg:
         try:
-            cfg = load_config(found_cfg, profile=profile)
+            cfg = load_config(found_cfg, profile=profile, project_root=project_root)
             if cfg.plugins:
                 loader = PluginLoader(registry=registry, project_root=found_cfg.parent)
                 loader.load_all(cfg.plugins)
