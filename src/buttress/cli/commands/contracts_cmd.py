@@ -18,7 +18,7 @@ from buttress.configuration.discovery import find_config_file
 from buttress.configuration.loader import load_config
 from buttress.contracts.registry import ContractRegistry
 from buttress.domain.exceptions import ConfigurationError
-from buttress.plugins.loader import PluginLoader
+from buttress.plugins.loader import PluginLoader, is_plugin_execution_allowed
 
 console = Console()
 err_console = Console(stderr=True)
@@ -63,14 +63,26 @@ def contracts_list(
     project_root = app_ctx.project_root if app_ctx else Path.cwd()
     config_path = app_ctx.config_path if app_ctx else None
     profile = app_ctx.profile if app_ctx else None
+    allow_plugins = app_ctx.allow_plugins if app_ctx else None
 
     found_cfg = find_config_file(project_root, config_path)
     if found_cfg:
         try:
-            cfg = load_config(found_cfg, profile=profile)
+            cfg = load_config(
+                found_cfg,
+                profile=profile,
+                validate_semantics=False,
+                allow_plugins=allow_plugins,
+            )
             if cfg.plugins:
-                loader = PluginLoader(registry=registry, project_root=found_cfg.parent)
-                loader.load_all(cfg.plugins)
+                if is_plugin_execution_allowed(allow_plugins):
+                    loader = PluginLoader(registry=registry, project_root=found_cfg.parent)
+                    loader.load_all(cfg.plugins)
+                elif not as_json:
+                    err_console.print(
+                        f"[yellow]Warning: Skipping repository plugins from {escape(found_cfg.name)} "
+                        "(pass --allow-plugins or set BUTTRESS_TRUST_PLUGINS=1 to trust them).[/yellow]"
+                    )
         except ConfigurationError:
             if profile:
                 raise
@@ -165,9 +177,15 @@ def contracts_audit(
     project_root = app_ctx.project_root if app_ctx else Path.cwd()
     config_path = app_ctx.config_path if app_ctx else None
     profile = app_ctx.profile if app_ctx else None
+    allow_plugins = app_ctx.allow_plugins if app_ctx else None
 
     try:
-        project = Project.open(root=project_root, config=config_path, profile=profile)
+        project = Project.open(
+            root=project_root,
+            config=config_path,
+            profile=profile,
+            allow_plugins=allow_plugins,
+        )
         audit_res = project.audit_contracts()
     except Exception as exc:
         from buttress.cli.errors import get_exit_code_and_title

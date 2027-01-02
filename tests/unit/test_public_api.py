@@ -231,7 +231,7 @@ forbidden_modules = ["b"]
             encoding="utf-8",
         )
 
-        res = check_project(root=tmp_path)
+        res = check_project(root=tmp_path, allow_plugins=True)
         assert res.warning_count >= 1
         assert res.passed is False
 
@@ -1092,7 +1092,7 @@ forbidden_modules = ["b"]
             encoding="utf-8",
         )
 
-        proj = Project.open(tmp_path)
+        proj = Project.open(tmp_path, allow_plugins=True)
         proj.scan()
         assert proj._contract_service.registry.is_registered("custom_alpha")
         assert not proj._contract_service.registry.is_registered("custom_beta")
@@ -1347,7 +1347,7 @@ forbidden_modules = ["b"]
             encoding="utf-8",
         )
 
-        proj = Project.open(tmp_path)
+        proj = Project.open(tmp_path, allow_plugins=True)
         assert all(r["rule_id"] != "custom_rem_rule" for r in proj.get_remediation_rules())
 
         # Refresh plugins via update_settings() -> get_remediation_rules() & evaluate_remediations() see new registry

@@ -147,7 +147,7 @@ def mod_cmd(
             console.print("[dim]Use 'buttress mod <path>' to declare a new boundary.[/dim]")
             return
 
-        config = load_config(config_file, profile=ctx.profile)
+        config = load_config(config_file, profile=ctx.profile, allow_plugins=ctx.allow_plugins)
         table = Table(title=f"Declared Module Boundaries ({config_file.name})", header_style="bold cyan")
         table.add_column("Module Path", style="yellow")
         table.add_column("Depends On (Allowed)", style="green")

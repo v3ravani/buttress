@@ -60,7 +60,7 @@ class CustomNamingContract(ContractBase):
     cfg_file = tmp_path / "buttress.toml"
     cfg_file.write_text('packages = ["app"]\nplugins = ["custom_naming_plugin.py"]\ncontracts = []\n', encoding="utf-8")
 
-    proj = Project.open(tmp_path)
+    proj = Project.open(tmp_path, allow_plugins=True)
     router = Router()
     register_api_routes(router, proj)
 
@@ -152,7 +152,7 @@ type = "api_custom"
         encoding="utf-8",
     )
 
-    proj = Project.open(tmp_path)
+    proj = Project.open(tmp_path, allow_plugins=True)
     router = Router()
     register_api_routes(router, proj)
 

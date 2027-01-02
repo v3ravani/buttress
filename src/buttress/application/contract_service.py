@@ -29,11 +29,19 @@ class ContractService:
         plugins: Sequence[str],
         project_root: Optional[Any] = None,
         remediation_registry: Optional[Any] = None,
+        *,
+        allow_plugins: Optional[bool] = None,
     ) -> list[str]:
         """Load and register custom contract plugins from file or module targets."""
         if not plugins:
             return []
-        from buttress.plugins.loader import PluginLoader
+        from buttress.plugins.loader import PluginLoader, require_plugin_trust
+
+        require_plugin_trust(
+            plugins,
+            allow_plugins=allow_plugins,
+            resource=str(project_root) if project_root is not None else None,
+        )
 
         loader = PluginLoader(
             registry=self.registry,

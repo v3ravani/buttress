@@ -33,10 +33,13 @@ All filesystem inputs originating from HTTP queries, manifest lookups, or persis
 - Validates `base_ref` and `head_ref` via `_validate_git_ref`, rejecting empty strings, null bytes, and flag-prefixed refs starting with `-` (preventing flag injection such as `--output=...` or `-c ...`).
 
 ### Configuration Editing (`PUT /api/v1/settings`)
-- Restricts writable keys to an explicit allowlist (`_EDITABLE_SETTING_KEYS`), rejects environment-overridden keys (`BUTTRESS_*`) rather than letting silent overrides mislead users, validates types and directory paths via `validate_configuration_semantics`, and patches TOML through atomic temp-file writes.
+- Restricts writable keys to an explicit allowlist (`_EDITABLE_SETTING_KEYS`), rejects environment-overridden keys (`BUTTRESS_*`) rather than letting silent overrides mislead users, validates types and directory paths via `validate_configuration_semantics`, refuses adding or executing repository-defined `plugins` unless the server started with explicit plugin trust enabled (`--allow-plugins` or `BUTTRESS_TRUST_PLUGINS=1`), and patches TOML through atomic temp-file writes.
 
 ### Plugin Execution Trust Model
-- Plugins configured in `buttress.toml` (`plugins = [...]`) or installed via Python entry points (`buttress.contracts`, `buttress.remediations`) run arbitrary Python code inside the developer's Python interpreter. Only load plugins from trusted packages or repository files reviewed by maintainers.
+- Plugins configured in `buttress.toml` or `pyproject.toml` (`plugins = [...]`) run arbitrary Python code inside the developer's Python interpreter and are **disabled by default**.
+- Loading repository-defined plugins requires explicit opt-in via `--allow-plugins` on the CLI, `BUTTRESS_TRUST_PLUGINS=1` in the environment, or `allow_plugins=True` in the Python SDK (`Project.open()`, `check_project()`, `scan_project()`, `load_config()`, `validate_configuration_semantics()`). Passing `allow_plugins=False` explicitly overrides the environment variable.
+- Without opt-in, `Project.open()`, `validate_configuration_semantics()`, `PUT /api/v1/settings`, and CLI commands (`check`, `config validate`, `baseline`, `contracts audit`, `show`, `fix`) refuse to execute configured plugins with `ConfigurationError` (`CFG_PLUGINS_UNTRUSTED`); `buttress contracts list` skips repository plugins with a warning and lists built-in contracts only.
+- Installed Python entry-point plugins (`buttress.contracts`, `buttress.remediations`) remain part of the trusted Python environment. Only enable `--allow-plugins` or `BUTTRESS_TRUST_PLUGINS=1` for repositories whose plugin code you have reviewed.
 
 ## 4. Reporting Vulnerabilities
 

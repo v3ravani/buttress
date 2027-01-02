@@ -50,7 +50,11 @@ def doctor_cmd(ctx: ApplicationContext) -> None:
     config_file = find_config_file(ctx.project_root, ctx.config_path)
     if config_file:
         try:
-            cfg = load_config(config_file, profile=ctx.profile)
+            cfg = (
+                load_config(config_file, profile=ctx.profile, allow_plugins=ctx.allow_plugins)
+                if ctx.allow_plugins is not None
+                else load_config(config_file, profile=ctx.profile)
+            )
             profile_label = f", profile='{ctx.profile}'" if ctx.profile else ""
             table.add_row(
                 "Configuration",

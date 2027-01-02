@@ -210,7 +210,7 @@ Custom evaluators can subclass `BaseContract` (`src/buttress/domain/contract.py`
 my_custom_rule = "my_plugin.contracts:CustomRuleContract"
 ```
 
-Alternatively, reference plugin files or module paths directly inside `buttress.toml` via `plugins = ["plugins/my_rules.py"]`.
+Alternatively, reference plugin files or module paths directly inside `buttress.toml` via `plugins = ["plugins/my_rules.py"]`. Because repository-defined plugins execute arbitrary Python code, Buttress disables them by default and requires explicit opt-in via `--allow-plugins`, `BUTTRESS_TRUST_PLUGINS=1`, or `allow_plugins=True` in the Python API (`Project.open()`, `check_project()`, `load_config()`).
 
 Broken or invalid `buttress.contracts` entry points are isolated and logged via `buttress.contracts` warnings so healthy plugins continue loading; failures remain inspectable via `ContractRegistry.entry_point_errors` and `PluginManager.discovery_errors` (or call `PluginManager.discover_entry_points(strict=True)` to raise `PluginLoadError` immediately).
 

@@ -36,7 +36,11 @@ def _evaluate_active_findings(ctx: ApplicationContext) -> tuple[Any, Any, list[A
     analysis_service = AnalysisService()
     contract_service = ContractService()
     if config.plugins:
-        contract_service.load_plugins(config.plugins, project_root=ctx.project_root)
+        contract_service.load_plugins(
+            config.plugins,
+            project_root=ctx.project_root,
+            allow_plugins=ctx.allow_plugins,
+        )
 
     scan_result = analysis_service.scan_project(ctx, config)
     contracts = contract_service.build_contracts(

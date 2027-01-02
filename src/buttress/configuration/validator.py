@@ -127,9 +127,20 @@ def validate_configuration_semantics(
     config: ButtressConfig,
     config_path: Optional[Path] = None,
     registry: Optional[ContractRegistry] = None,
+    *,
+    allow_plugins: Optional[bool] = None,
 ) -> None:
     """Execute deep semantic validation on resolved ButtressConfig."""
     res_str = str(config_path) if config_path else None
+
+    if config.plugins:
+        from buttress.plugins.loader import require_plugin_trust
+
+        require_plugin_trust(
+            config.plugins,
+            allow_plugins=allow_plugins,
+            resource=res_str,
+        )
 
     # Resolve contract registry and discover any configured plugins
     if registry is None:

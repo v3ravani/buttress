@@ -97,7 +97,7 @@ def _reorder_global_args(
         return list(args)
 
     global_options_with_value = {"--root", "-r", "--config", "-c", "--cache-dir", "--profile"}
-    global_flags = {"--verbose", "-v", "--quiet", "-q", "--no-cache"}
+    global_flags = {"--verbose", "-v", "--quiet", "-q", "--no-cache", "--allow-plugins"}
     group_ref = root_group if root_group is not None else globals().get("cli")
 
     extracted: list[str] = []
@@ -281,6 +281,12 @@ class ButtressCLI(click.Group):
     default=None,
     help="Custom directory for cache artifacts (defaults to .buttress/cache).",
 )
+@click.option(
+    "--allow-plugins",
+    is_flag=True,
+    default=False,
+    help="Explicitly allow executing repository-defined plugins from configuration.",
+)
 @click.version_option(
     version=__version__,
     prog_name="buttress",
@@ -296,6 +302,7 @@ def cli(
     quiet: bool,
     no_cache: bool,
     cache_dir: Optional[Path],
+    allow_plugins: bool,
 ) -> None:
     """Buttress — Enterprise-grade Python architecture analysis and enforcement."""
     if profile_name is not None and not profile_name.strip():
@@ -320,6 +327,7 @@ def cli(
         cache_enabled=not no_cache,
         verbose=verbose,
         quiet=quiet,
+        allow_plugins=True if allow_plugins else None,
     )
     ctx.obj = app_context
 

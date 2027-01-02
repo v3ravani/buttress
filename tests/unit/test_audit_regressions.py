@@ -372,7 +372,7 @@ def test_audit_contracts_surfaces_evaluation_errors_and_avoids_false_healthy_or_
         encoding="utf-8",
     )
 
-    proj = Project.open(root=tmp_path)
+    proj = Project.open(root=tmp_path, allow_plugins=True)
     audit = proj.audit_contracts()
     assert audit["healthy"] is False
     assert len(audit["evaluation_errors"]) == 1
@@ -385,11 +385,11 @@ def test_audit_contracts_surfaces_evaluation_errors_and_avoids_false_healthy_or_
 
     # CLI contracts audit (terminal + JSON) must exit 4 and surface evaluation errors
     runner = CliRunner()
-    res_cli = runner.invoke(cli, ["--root", str(tmp_path), "contracts", "audit"])
+    res_cli = runner.invoke(cli, ["--root", str(tmp_path), "--allow-plugins", "contracts", "audit"])
     assert res_cli.exit_code == 4
     assert "Contract Evaluation Errors" in res_cli.output
 
-    res_json = runner.invoke(cli, ["--root", str(tmp_path), "contracts", "audit", "--json"])
+    res_json = runner.invoke(cli, ["--root", str(tmp_path), "--allow-plugins", "contracts", "audit", "--json"])
     assert res_json.exit_code == 4
     parsed_json = json.loads(res_json.output)
     assert parsed_json["healthy"] is False
@@ -397,7 +397,7 @@ def test_audit_contracts_surfaces_evaluation_errors_and_avoids_false_healthy_or_
 
     # Even without any inline suppressions, evaluate() crashes still fail audit_contracts()
     (pkg / "app.py").write_text("import os\n", encoding="utf-8")
-    proj_no_supp = Project.open(root=tmp_path)
+    proj_no_supp = Project.open(root=tmp_path, allow_plugins=True)
     audit_no_supp = proj_no_supp.audit_contracts()
     assert audit_no_supp["healthy"] is False
     assert len(audit_no_supp["evaluation_errors"]) == 1
