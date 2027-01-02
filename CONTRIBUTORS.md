@@ -37,6 +37,7 @@ Please follow these rules when updating this file:
 - [hcyinnn](https://github.com/hcyinnn)
 - [HumaaKhann](https://github.com/HumaaKhann)
 - [ishannkc](https://github.com/ishannkc)
+- [its-anshika-sharma](https://github.com/its-anshika-sharma)
 - [jay23606](https://github.com/jay23606)
 - [Jayz-yuors](https://github.com/Jayz-yuors)
 - [kallamswethanareddy](https://github.com/kallamswethanareddy)
