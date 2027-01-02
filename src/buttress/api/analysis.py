@@ -46,6 +46,6 @@ def check_external_dependencies(
     service = AnalysisService()
     return service.check_external_dependencies(
         scan_result,
-        declared_dependencies=list(declared_dependencies) if declared_dependencies else None,
+        declared_dependencies=list(declared_dependencies) if declared_dependencies is not None else None,
     )
 

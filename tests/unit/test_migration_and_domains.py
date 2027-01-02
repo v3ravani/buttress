@@ -79,6 +79,57 @@ allow_indirect = True
     assert "project_packages" in toml_text
 
 
+@pytest.mark.parametrize(
+    ("option", "value", "expected"),
+    [
+        ("allow_indirect_imports", "True", True),
+        ("allow_indirect_imports", "False", False),
+        ("allow_indirect", "True", True),
+    ],
+)
+def test_migrate_import_linter_ini_allow_indirect_imports(
+    option: str, value: str, expected: bool
+) -> None:
+    ini = "\n".join(
+        [
+            "[importlinter]",
+            "root_package = app",
+            "",
+            "[importlinter:contract:f]",
+            "name = F",
+            "type = forbidden",
+            "source_modules =",
+            "    app.a",
+            "forbidden_modules =",
+            "    app.b",
+            f"{option} = {value}",
+        ]
+    )
+    contract = migrate_import_linter_ini(ini)["contracts"][0]
+    assert contract["allow_indirect"] is expected
+
+
+def test_migrate_import_linter_ini_allow_indirect_imports_precedence() -> None:
+    ini = "\n".join(
+        [
+            "[importlinter]",
+            "root_package = app",
+            "",
+            "[importlinter:contract:f]",
+            "name = F",
+            "type = forbidden",
+            "source_modules =",
+            "    app.a",
+            "forbidden_modules =",
+            "    app.b",
+            "allow_indirect_imports = False",
+            "allow_indirect = True",
+        ]
+    )
+    contract = migrate_import_linter_ini(ini)["contracts"][0]
+    assert contract["allow_indirect"] is False
+
+
 def test_migrate_import_linter_ini_keeps_a_percent_in_a_contract_name() -> None:
     """Import Linter allows a bare '%' in a value; configparser interpolation used to reject it."""
     ini_content = """[importlinter]

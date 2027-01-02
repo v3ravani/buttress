@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import sys
@@ -15,6 +16,43 @@ from buttress.configuration.precedence import resolve_project_configuration
 
 console = Console()
 err_console = Console(stderr=True)
+
+
+def _split_pytest_args(pytest_args: str, posix: bool | None = None) -> list[str]:
+    """Split --pytest-args without eating Windows path backslashes (issue #307)."""
+    if posix is None:
+        posix = os.name != "nt"
+    if posix:
+        return shlex.split(pytest_args, posix=True)
+
+    # Parse Windows arguments with literal backslashes while also handling
+    # embedded quotes such as --rootdir="C:\my repo\sub".
+    tokens: list[str] = []
+    current: list[str] = []
+    quote: str | None = None
+    in_token = False
+    for ch in pytest_args:
+        if quote is not None:
+            if ch == quote:
+                quote = None
+            else:
+                current.append(ch)
+        elif ch in ("'", '"'):
+            quote = ch
+            in_token = True
+        elif ch.isspace():
+            if in_token:
+                tokens.append("".join(current))
+                current = []
+                in_token = False
+        else:
+            current.append(ch)
+            in_token = True
+    if quote is not None:
+        raise ValueError("No closing quotation")
+    if in_token:
+        tokens.append("".join(current))
+    return tokens
 
 
 @click.command(name="test")
@@ -115,7 +153,7 @@ def test_cmd(
         cmd = [sys.executable, "-m", "pytest"] + selected_tests
         if pytest_args:
             try:
-                cmd.extend(shlex.split(pytest_args))
+                cmd.extend(_split_pytest_args(pytest_args))
             except ValueError as exc:
                 err_console.print(f"[bold red]Invalid --pytest-args syntax:[/bold red] {exc}")
                 sys.exit(2)

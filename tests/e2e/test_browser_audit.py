@@ -562,6 +562,13 @@ class TestBrowserAuditAndInteractionMatrix:
 
         with browser.new_context() as context:
             page = context.new_page()
+            apply_requests: list[str] = []
+            page.on(
+                "request",
+                lambda req: apply_requests.append(req.url)
+                if req.method == "POST" and req.url.endswith("/api/v1/remediations/apply")
+                else None,
+            )
             page.route("**/api/v1/remediations/preview/*", set_safety)
             page.goto(f"{url}#remediation", wait_until="networkidle")
             page.locator("#rem-suggestions-list .item-list-btn").first.click()
@@ -572,10 +579,19 @@ class TestBrowserAuditAndInteractionMatrix:
             if safety == "safe":
                 expect(body).not_to_contain_text("Warning")
                 expect(accept).to_have_class(re.compile(r"\bbtn-primary\b"))
+                expect(accept).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(page.locator("#confirm-modal-backdrop")).to_be_hidden()
+                expect(page.locator("#btn-apply-single-fix")).to_be_focused()
             else:
                 expect(body).to_contain_text("Warning")
                 expect(body).to_contain_text(safety)
                 expect(accept).to_have_class(re.compile(r"\bbtn-danger-outline\b"))
+                expect(page.locator("#confirm-modal-cancel")).to_be_focused()
+                page.keyboard.press("Enter")
+                expect(page.locator("#confirm-modal-backdrop")).to_be_hidden()
+                expect(page.locator("#btn-apply-single-fix")).to_be_focused()
+                assert apply_requests == []
 
     def test_10_remediation_preview_apply_history_and_undo(
         self, audit_project: tuple[ButtressServer, str, Path], browser: Browser

@@ -8,6 +8,7 @@ from buttress.contracts.analyzer import ContractAnalyzer
 from buttress.contracts.forbidden import ForbiddenContract
 from buttress.contracts.layers import LayersContract
 from buttress.contracts.module_policy import ModulePolicyContract
+from buttress.contracts.protected import ProtectedContract
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.import_statement import ImportKind, ImportStatement
 from buttress.domain.module import SourceLocation
@@ -148,3 +149,15 @@ def test_ineffective_declarative_contract_detector() -> None:
     assert any("forbidden module 'missing.target' matches zero" in w for w in warnings)
     assert any("source module 'missing.client' matches zero" in w for w in warnings)
     assert any("allowed target 'missing.allowed' matches zero" in w for w in warnings)
+
+
+def test_ineffective_protected_contract_detector() -> None:
+    protected = ProtectedContract(
+        name="DeadProtected",
+        packages=["nonexistent.pkg", "*", "**", "app", "app.a"],
+        allowed_importers=["app.x", "*", "**", "app", "app.a"],
+    )
+    warnings = ContractAnalyzer.detect_ineffective_contracts([protected], {"app.a"})
+    assert len(warnings) == 2
+    assert any("protected package 'nonexistent.pkg' matches zero" in w for w in warnings)
+    assert any("allowed importer 'app.x' matches zero" in w for w in warnings)

@@ -100,7 +100,7 @@ def report_cmd(
         if output_file:
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text(json_str, encoding="utf-8")
-            console.print(f"Report saved to [green]{output_file}[/green]")
+            console.print(f"Report saved to [green]{escape(str(output_file))}[/green]")
         else:
             click.echo(json_str)
         return

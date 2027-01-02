@@ -80,7 +80,7 @@
 
 .btn-danger-outline {
   background-color: var(--bg-canvas);
-  border-color: var(--border-default);
+  border-color: var(--sem-err-border);
   color: var(--sem-err-fg);
 }
 
