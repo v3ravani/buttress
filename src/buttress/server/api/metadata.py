@@ -11,6 +11,13 @@ from typing import Any, Optional
 
 import click
 
+try:
+    from click._utils import UNSET as _CLICK_UNSET_RAW
+
+    _CLICK_UNSET: Any = _CLICK_UNSET_RAW
+except ImportError:
+    _CLICK_UNSET = getattr(click, "UNSET", None)
+
 if sys.version_info >= (3, 11):
     import tomllib
 else:
@@ -172,7 +179,8 @@ def _serialize_param(param: click.Parameter) -> dict[str, Any]:
     type_name = getattr(param.type, "name", type(param.type).__name__)
     choices = list(param.type.choices) if isinstance(param.type, click.Choice) else None
     default_val = None
-    if param.default is not None and not callable(param.default):
+    is_unset = _CLICK_UNSET is not None and param.default is _CLICK_UNSET
+    if param.default is not None and not is_unset and not callable(param.default):
         default_val = str(param.default) if isinstance(param.default, Path) else param.default
 
     return {

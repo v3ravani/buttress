@@ -47,12 +47,12 @@ def config_validate(ctx: ApplicationContext) -> None:
     try:
         config = load_config(config_file, profile=ctx.profile)
         validate_configuration_semantics(config, config_file)
-        console.print(f"\n[bold green]✓ Configuration file '{config_file.name}' is valid and syntactically sound.[/bold green]\n")
+        console.print(f"\n[bold green]✓ Configuration file '{escape(config_file.name)}' is valid and syntactically sound.[/bold green]\n")
         sys.exit(0)
     except ConfigurationError as exc:
-        err_console.print(f"\n[bold red]Configuration Validation Failed:[/bold red] {exc.message}")
+        err_console.print(f"\n[bold red]Configuration Validation Failed:[/bold red] {escape(exc.message)}")
         if exc.remediation:
-            err_console.print(f"[yellow]Remediation:[/yellow] {exc.remediation}\n")
+            err_console.print(f"[yellow]Remediation:[/yellow] {escape(exc.remediation)}\n")
         sys.exit(3)
 
 
@@ -81,7 +81,7 @@ def config_schema(output_file: Optional[Path]) -> None:
     if output_file:
         output_file.parent.mkdir(parents=True, exist_ok=True)
         output_file.write_text(schema_str, encoding="utf-8")
-        console.print(f"\n[bold green]✓ JSON Schema exported to {output_file}[/bold green]\n")
+        console.print(f"\n[bold green]✓ JSON Schema exported to {escape(str(output_file))}[/bold green]\n")
     else:
         click.echo(schema_str)
 
@@ -129,7 +129,7 @@ def config_migrate(
             content = import_linter_file.read_text(encoding="utf-8")
             migrated_dict = migrate_import_linter_ini(content)
         except Exception as exc:
-            err_console.print(f"[bold red]Migration Error:[/bold red] Failed to parse Import Linter file: {exc}")
+            err_console.print(f"[bold red]Migration Error:[/bold red] Failed to parse Import Linter file: {escape(str(exc))}")
             sys.exit(3)
 
     elif tach_file:
@@ -138,7 +138,7 @@ def config_migrate(
             tach_dict = tomllib.loads(content)
             migrated_dict = migrate_tach_toml(tach_dict)
         except Exception as exc:
-            err_console.print(f"[bold red]Migration Error:[/bold red] Failed to parse Tach TOML file: {exc}")
+            err_console.print(f"[bold red]Migration Error:[/bold red] Failed to parse Tach TOML file: {escape(str(exc))}")
             sys.exit(3)
 
     is_pyproject = output_file is not None and output_file.name == "pyproject.toml"
@@ -154,7 +154,7 @@ def config_migrate(
             output_file.parent.mkdir(parents=True, exist_ok=True)
             toml_output = render_to_toml_string(migrated_dict, wrap_tool_buttress=False)
             output_file.write_text(toml_output, encoding="utf-8")
-        console.print(f"\n[bold green]✓ Migrated configuration saved to {output_file}[/bold green]\n")
+        console.print(f"\n[bold green]✓ Migrated configuration saved to {escape(str(output_file))}[/bold green]\n")
     else:
         click.echo(render_to_toml_string(migrated_dict, wrap_tool_buttress=False))
 
