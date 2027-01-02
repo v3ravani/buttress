@@ -878,3 +878,173 @@ def test_verify_replacement_annotated_assignments(
     )
     assert valid is found
     assert (error is None) is found
+
+
+class TestSemanticImportScopeAndSymbolSafety:
+    """Regression tests for scope-aware reference discovery and ast.Import + symbol safety (#322)."""
+
+    def test_parameter_shadowing_skips_attribute_chain_rewrite(self) -> None:
+        source = (
+            "import app.legacy.crypto\n\n"
+            "def f(app):\n"
+            "    return app.legacy.crypto.encrypt('hi')\n\n"
+            "def g():\n"
+            "    return app.legacy.crypto.encrypt('ok')\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public.crypto",
+        )
+        assert result.fixability == FixabilityStatus.AUTOMATIC
+        assert result.references_rewritten == 1
+        assert "def f(app):\n    return app.legacy.crypto.encrypt('hi')\n" in result.modified_source
+        assert "def g():\n    return app.public.crypto.encrypt('ok')\n" in result.modified_source
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "def f():\n    app = object()\n    return app.legacy.crypto.encrypt('hi')\n",
+            "def f():\n    for app in [1]:\n        return app.legacy.crypto.encrypt('hi')\n",
+            "def f():\n    with cm() as app:\n        return app.legacy.crypto.encrypt('hi')\n",
+            "def f():\n    import other as app\n    return app.legacy.crypto.encrypt('hi')\n",
+            "def f():\n    from pkg import app\n    return app.legacy.crypto.encrypt('hi')\n",
+            "def outer(app):\n    def inner():\n        return app.legacy.crypto.encrypt('hi')\n    return inner\n",
+            "fn = lambda app: app.legacy.crypto.encrypt('hi')\n",
+            "vals = [app.legacy.crypto.encrypt('hi') for app in items]\n",
+        ],
+    )
+    def test_various_local_shadowing_forms_not_rewritten(self, body: str) -> None:
+        source = "import app.legacy.crypto\n" + body
+        spans = SemanticImportTransformer.find_attribute_chains(
+            ast.parse(source),
+            "app.legacy.crypto",
+            ignore_lines={1},
+            source=source,
+        )
+        assert spans == []
+
+    def test_default_argument_and_global_and_class_method_scoping(self) -> None:
+        source = (
+            "import app.legacy.crypto\n\n"
+            "def f(x=app.legacy.crypto.default, app=None):\n"
+            "    return app.legacy.crypto.encrypt(x)\n\n"
+            "def outer(app):\n"
+            "    def use_global():\n"
+            "        global app\n"
+            "        return app.legacy.crypto.encrypt('g')\n"
+            "    return use_global\n\n"
+            "class Service:\n"
+            "    app = object()\n"
+            "    cls_attr = app.legacy.crypto\n"
+            "    def run(self):\n"
+            "        return app.legacy.crypto.encrypt('m')\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public.crypto",
+        )
+        assert result.fixability == FixabilityStatus.AUTOMATIC
+        # 3 unshadowed hits: default arg, global declaration in nested fn, class method body
+        assert result.references_rewritten == 3
+        assert "def f(x=app.public.crypto.default, app=None):" in result.modified_source
+        assert "return app.legacy.crypto.encrypt(x)" in result.modified_source
+        assert "return app.public.crypto.encrypt('g')" in result.modified_source
+        assert "cls_attr = app.legacy.crypto" in result.modified_source
+        assert "return app.public.crypto.encrypt('m')" in result.modified_source
+
+    def test_ast_import_with_symbol_blocks_attribute_access_of_same_symbol(self) -> None:
+        source = (
+            "import app.legacy.crypto\n\n"
+            "def f():\n"
+            "    return app.legacy.crypto.encrypt('hi')\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public",
+            symbol="encrypt",
+        )
+        assert result.fixability == FixabilityStatus.BLOCKED
+        assert result.modified_source == source
+        assert result.edits == []
+
+    def test_ast_import_with_symbol_blocks_when_rewrite_references_false(self) -> None:
+        source = (
+            "import app.legacy.crypto\n\n"
+            "def f():\n"
+            "    return app.legacy.crypto.run()\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public",
+            symbol="Helper",
+            rewrite_references=False,
+        )
+        assert result.fixability == FixabilityStatus.BLOCKED
+        assert result.modified_source == source
+
+    def test_ast_import_with_symbol_blocks_dangling_root_references(self) -> None:
+        source = (
+            "import app.legacy.crypto\n\n"
+            "def f():\n"
+            "    a = app.legacy.crypto.run()\n"
+            "    b = app.legacy.other()\n"
+            "    return a, b\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public",
+            symbol="Helper",
+        )
+        assert result.fixability == FixabilityStatus.BLOCKED
+        assert result.modified_source == source
+
+    def test_ast_import_with_symbol_allows_dangling_root_if_sibling_import_keeps_root(self) -> None:
+        source = (
+            "import app.legacy.crypto, app.other\n\n"
+            "def f():\n"
+            "    return app.legacy.crypto.run(), app.other.ok()\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="app.legacy.crypto",
+            new_module="app.public",
+            symbol="Helper",
+        )
+        assert result.fixability == FixabilityStatus.AUTOMATIC
+        assert "import app.other\nfrom app.public import Helper as crypto" in result.modified_source
+        assert "crypto.run(), app.other.ok()" in result.modified_source
+
+    def test_ast_import_with_symbol_blocks_capture_by_shadowed_new_binding(self) -> None:
+        source = (
+            "import pkg.bad\n\n"
+            "def f(bad):\n"
+            "    return pkg.bad.run()\n"
+        )
+        result = SemanticImportTransformer.transform(
+            file_path="a.py",
+            source=source,
+            target_line=1,
+            old_module="pkg.bad",
+            new_module="pkg.public",
+            symbol="Helper",
+        )
+        assert result.fixability == FixabilityStatus.BLOCKED
+        assert result.modified_source == source
+
