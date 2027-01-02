@@ -413,10 +413,13 @@ class TestCacheCorruptionRecovery:
         with pytest.raises(CacheCorruptionError):
             store.get_graph("snapshot")
 
-    @pytest.mark.parametrize("data_json", ["{not valid json", "[]", "null", "42", '"text"', "true"])
+    @pytest.mark.parametrize(
+        "data_json",
+        ["{not valid json", "[]", "null", "42", '"text"', "true", b"\xff\xfe"],
+    )
     @pytest.mark.parametrize("read_path", ["get_file", "session"])
     def test_invalid_file_json_raises_corruption_error(
-        self, tmp_path: Path, data_json: str, read_path: str
+        self, tmp_path: Path, data_json: str | bytes, read_path: str
     ) -> None:
         store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
         store.initialize()
@@ -452,6 +455,11 @@ class TestCacheCorruptionRecovery:
             assert mgr.get_cached_file(path, "h1") is None
             mgr.put_cached_file(path, "h2", 2.0, 12, [], [])
         assert mgr.get_cached_file(path, "h2") is not None
+
+    def test_decode_file_data_rejects_null_value(self, tmp_path: Path) -> None:
+        store = SqliteCacheStore(tmp_path / "metadata.sqlite3")
+        with pytest.raises(CacheCorruptionError):
+            store._decode_file_data(None)
 
     def test_manager_recovers_when_file_table_is_dropped(self, tmp_path: Path) -> None:
         mgr = CacheManager(cache_dir=tmp_path, enabled=True)

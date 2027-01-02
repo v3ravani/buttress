@@ -86,10 +86,10 @@ class SqliteCacheStore:
         if drain_callback is not None:
             drain_callback(self)
 
-    def _decode_file_data(self, data_json: str) -> dict[str, Any]:
+    def _decode_file_data(self, data_json: Any) -> dict[str, Any]:
         try:
             data = json.loads(data_json)
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             raise CacheCorruptionError(
                 cache_file=str(self.db_path),
                 reason=f"Failed to read cached file analysis: {exc}",

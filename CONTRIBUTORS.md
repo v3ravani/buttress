@@ -58,6 +58,7 @@ Please follow these rules when updating this file:
 - [Princeg0210](https://github.com/Princeg0210)
 - [priyanshi-100506](https://github.com/priyanshi-100506)
 - [RajGahoi](https://github.com/RajGahoi)
+- [sankalpio](https://github.com/sankalpio)
 - [ShashankS1011](https://github.com/ShashankS1011)
 - [shreya-learn-explores](https://github.com/shreya-learn-explores)
 - [simplyhasrat](https://github.com/simplyhasrat)
