@@ -16,6 +16,7 @@ from buttress.contracts.forbidden import ForbiddenContract
 from buttress.contracts.independence import IndependenceContract
 from buttress.contracts.layers import LayersContract
 from buttress.contracts.module_policy import ModulePolicyContract
+from buttress.contracts.protected import ProtectedContract
 from buttress.contracts.public_interface import PublicInterfaceContract
 from buttress.domain.policy import ModulePolicy
 
@@ -173,6 +174,19 @@ class ContractAnalyzer:
                             f"Ineffective module policy: path '{pol.path}' matches zero project modules."
                         )
 
+            elif isinstance(contract, ProtectedContract):
+                for pkg in contract.packages:
+                    if pkg != "*" and pkg != "**" and not _has_matching_module(pkg):
+                        ineffective_warnings.append(
+                            f"Ineffective contract '{contract.name}': protected package '{pkg}' "
+                            "matches zero project modules."
+                        )
+                for imp in contract.allowed_importers:
+                    if imp != "*" and imp != "**" and not _has_matching_module(imp):
+                        ineffective_warnings.append(
+                            f"Ineffective contract '{contract.name}': allowed importer '{imp}' "
+                            "matches zero project modules."
+                        )
             elif isinstance(contract, DeclarativeContract):
                 cap = getattr(contract, "capability", "")
                 if cap == DeclarativeCapability.FORBIDDEN_DEPENDENCIES.value:
