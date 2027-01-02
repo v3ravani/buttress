@@ -140,15 +140,15 @@ class TestPublicApi:
         assert "pydantic" in ext_res.declared_dependencies
 
     def test_check_external_dependencies_empty_list(self, project_dir: Path) -> None:
-        (project_dir / "requirements.txt").write_text("requests==2.31.0", encoding="utf-8")
+        (project_dir / "requirements.txt").write_text("click>=8.0", encoding="utf-8")
         service = project_dir / "src" / "myapp" / "service.py"
-        service.write_text("import requests", encoding="utf-8")
+        service.write_text("import click", encoding="utf-8")
         scan_res = scan_project(project_dir)
         explicit = check_external_dependencies(scan_res, declared_dependencies=[])
         assert explicit.declared_dependencies == []
-        assert explicit.undeclared_modules == ["requests"]
+        assert explicit.undeclared_modules == ["click"]
         auto = check_external_dependencies(scan_res, declared_dependencies=None)
-        assert auto.declared_dependencies == ["requests"]
+        assert auto.declared_dependencies == ["click"]
         assert auto.undeclared_modules == []
 
     def test_add_and_delete_contract_with_table_arrays(self, tmp_path: Path) -> None:
