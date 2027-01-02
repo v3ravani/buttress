@@ -28,6 +28,7 @@ Please follow these rules when updating this file:
 - [BlaZe08-Dev](https://github.com/BlaZe08-Dev)
 - [carryok](https://github.com/carryok)
 - [chintamahathi](https://github.com/chintamahathi)
+- [chourasiavinit9-dev](https://github.com/chourasiavinit9-dev)
 - [danishcodepy](https://github.com/danishcodepy)
 - [EnternalBlue07](https://github.com/EnternalBlue07)
 - [ff66ccff](https://github.com/ff66ccff)
