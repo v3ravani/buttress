@@ -299,6 +299,30 @@ def test_migrate_tach_toml() -> None:
     assert mod["exclusive_interface"] is True
 
 
+def test_migrate_tach_toml_normalizes_dict_depends_on_entries() -> None:
+    from buttress.configuration.models import ButtressConfig
+
+    migrated = migrate_tach_toml({
+        "modules": [
+            {
+                "path": "app.api",
+                "depends_on": [
+                    {"path": "app.core", "deprecated": True},
+                    {"path": "app.shared"},
+                    "app.utils",
+                ],
+            }
+        ]
+    })
+    mod = migrated["modules"][0]
+    assert mod["depends_on"] == ["app.core", "app.shared", "app.utils"]
+    assert mod["deprecated_dependencies"] == [{"target": "app.core"}]
+
+    cfg = ButtressConfig(**migrated)
+    assert cfg.modules[0].depends_on == ["app.core", "app.shared", "app.utils"]
+    assert cfg.modules[0].deprecated_dependencies == [{"target": "app.core"}]
+
+
 def test_domain_config_discovery() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         root = Path(tmpdir)
