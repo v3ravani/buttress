@@ -53,6 +53,7 @@ Please follow these rules when updating this file:
 - [MugdhoAI](https://github.com/MugdhoAI)
 - [namanraii](https://github.com/namanraii)
 - [Nasrin-Pherdowsi](https://github.com/Nasrin-Pherdowsi)
+- [neeraj477](https://github.com/neeraj477)
 - [ninur117](https://github.com/ninur117)
 - [Palak1711](https://github.com/Palak1711)
 - [PHJ2000](https://github.com/PHJ2000)

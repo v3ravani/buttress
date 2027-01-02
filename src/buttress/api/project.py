@@ -33,6 +33,7 @@ from buttress.remediation.models import (
     VerificationResult,
 )
 from buttress.remediation.service import RemediationService
+from buttress.utils.path_utils import resolve_configured_path
 
 logger = logging.getLogger(__name__)
 
@@ -864,19 +865,7 @@ class Project:
         return overrides
 
     def _safe_project_subpath(self, rel_or_abs: str, field_name: str) -> Path:
-        raw = Path(rel_or_abs)
-        resolved = raw.resolve() if raw.is_absolute() else (self.root / raw).resolve()
-        try:
-            resolved.relative_to(self.root)
-        except ValueError as exc:
-            from buttress.domain.exceptions import ConfigurationError
-
-            raise ConfigurationError(
-                f"Setting '{field_name}' path '{rel_or_abs}' must stay within project root '{self.root}'.",
-                resource=str(rel_or_abs),
-                remediation="Use a relative path inside the project repository.",
-            ) from exc
-        return resolved
+        return resolve_configured_path(rel_or_abs, setting_name=field_name, project_root=self.root)
 
     def get_settings_payload(self) -> dict[str, Any]:
         """Return effective settings, TOML persisted values, env overrides, and read-only metadata."""
