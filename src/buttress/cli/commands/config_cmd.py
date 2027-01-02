@@ -45,8 +45,17 @@ def config_validate(ctx: ApplicationContext) -> None:
         sys.exit(3)
 
     try:
-        config = load_config(config_file, profile=ctx.profile, project_root=ctx.project_root)
-        validate_configuration_semantics(config, config_file)
+        if ctx.allow_plugins is not None:
+            config = load_config(
+                config_file,
+                profile=ctx.profile,
+                project_root=ctx.project_root,
+                allow_plugins=ctx.allow_plugins,
+            )
+            validate_configuration_semantics(config, config_file, allow_plugins=ctx.allow_plugins)
+        else:
+            config = load_config(config_file, profile=ctx.profile, project_root=ctx.project_root)
+            validate_configuration_semantics(config, config_file)
         console.print(f"\n[bold green]✓ Configuration file '{escape(config_file.name)}' is valid and syntactically sound.[/bold green]\n")
         sys.exit(0)
     except ConfigurationError as exc:

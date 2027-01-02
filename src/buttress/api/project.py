@@ -29,6 +29,7 @@ from buttress.domain.exceptions import ConfigurationError, SecurityTraversalErro
 from buttress.domain.finding import Finding, Severity, compute_finding_fingerprint
 from buttress.domain.graph import DependencyGraph
 from buttress.domain.module import SourceLocation
+from buttress.plugins.loader import is_plugin_execution_allowed, require_plugin_trust
 from buttress.remediation.models import (
     RemediationPlan,
     RemediationProposal,
@@ -51,11 +52,13 @@ class Project:
         config: ButtressConfig,
         config_path: Optional[Path] = None,
         profile: Optional[str] = None,
+        allow_plugins: Optional[bool] = None,
     ) -> None:
         self.root = root.resolve()
         self.config = config
         self.config_path = config_path
         self._profile = profile
+        self._allow_plugins = is_plugin_execution_allowed(allow_plugins)
         self._analysis_service = AnalysisService()
         self._contract_service = ContractService()
         self._remediation_service = RemediationService(project_root=self.root)
@@ -64,6 +67,7 @@ class Project:
                 self.config.plugins,
                 project_root=self.root,
                 remediation_registry=self._remediation_service.registry,
+                allow_plugins=self._allow_plugins,
             )
         self._sync_service = SyncService()
         self._baseline_service = BaselineService()
@@ -78,15 +82,36 @@ class Project:
         root: str | Path = ".",
         config: Optional[str | Path] = None,
         profile: Optional[str] = None,
+        allow_plugins: Optional[bool] = None,
     ) -> Project:
         """Open and configure an existing Python project."""
         root_path = Path(root).resolve()
         cfg_path = Path(config).resolve() if config else None
+        effective_allow_plugins = is_plugin_execution_allowed(allow_plugins)
 
-        ctx = ApplicationContext(project_root=root_path, config_path=cfg_path)
-        cfg, resolved_path = resolve_project_configuration(ctx, profile=profile)
+        ctx = ApplicationContext(
+            project_root=root_path,
+            config_path=cfg_path,
+            allow_plugins=effective_allow_plugins,
+        )
+        cfg, resolved_path = resolve_project_configuration(
+            ctx,
+            profile=profile,
+            allow_plugins=effective_allow_plugins,
+        )
 
-        return cls(root=root_path, config=cfg, config_path=resolved_path, profile=profile)
+        return cls(
+            root=root_path,
+            config=cfg,
+            config_path=resolved_path,
+            profile=profile,
+            allow_plugins=effective_allow_plugins,
+        )
+
+    @property
+    def allow_plugins(self) -> bool:
+        """Whether repository-defined plugin execution is enabled for this project."""
+        return self._allow_plugins
 
     @property
     def name(self) -> str:
@@ -133,6 +158,7 @@ class Project:
                     reloaded_cfg.plugins,
                     project_root=self.root,
                     remediation_registry=new_remediation_service.registry,
+                    allow_plugins=self._allow_plugins,
                 )
             self._contract_service = new_contract_service
             self._remediation_service = new_remediation_service
@@ -149,9 +175,15 @@ class Project:
         with self._lock:
             if self._cached_scan is None or force:
                 if force and self.config_path and self.config_path.is_file():
-                    reload_ctx = ApplicationContext(project_root=self.root, config_path=self.config_path)
+                    reload_ctx = ApplicationContext(
+                        project_root=self.root,
+                        config_path=self.config_path,
+                        allow_plugins=self._allow_plugins,
+                    )
                     reloaded_cfg, resolved_cfg_path = resolve_project_configuration(
-                        reload_ctx, profile=self._profile
+                        reload_ctx,
+                        profile=self._profile,
+                        allow_plugins=self._allow_plugins,
                     )
                     self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
                 cache_dir = resolve_configured_cache_dir(self.root, cache_dir=self.config.cache_dir)
@@ -205,8 +237,16 @@ class Project:
                 project_root=self.root,
             )
             if changed and not dry_run and self.config_path.is_file():
-                reload_ctx = ApplicationContext(project_root=self.root, config_path=self.config_path)
-                reloaded_cfg, _ = resolve_project_configuration(reload_ctx, profile=self._profile)
+                reload_ctx = ApplicationContext(
+                    project_root=self.root,
+                    config_path=self.config_path,
+                    allow_plugins=self._allow_plugins,
+                )
+                reloaded_cfg, _ = resolve_project_configuration(
+                    reload_ctx,
+                    profile=self._profile,
+                    allow_plugins=self._allow_plugins,
+                )
                 self.config.modules = list(reloaded_cfg.modules)
             return applied_proposals, changed
 
@@ -366,6 +406,7 @@ class Project:
                 candidate_cfg,
                 config_path=cfg_file if cfg_file.is_file() else None,
                 registry=self._contract_service.registry,
+                allow_plugins=self._allow_plugins,
             )
             try:
                 self._contract_service.registry.create_contract(candidate_contract)
@@ -474,10 +515,15 @@ class Project:
             update_toml_transaction(cfg_file, _modify, skip_if_unchanged=require_existing)
             if not updated[0]:
                 return False
-            reload_ctx = ApplicationContext(project_root=self.root, config_path=cfg_file)
+            reload_ctx = ApplicationContext(
+                project_root=self.root,
+                config_path=cfg_file,
+                allow_plugins=self._allow_plugins,
+            )
             reloaded_cfg, resolved_cfg_path = resolve_project_configuration(
                 reload_ctx,
                 profile=self._profile,
+                allow_plugins=self._allow_plugins,
             )
             self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
             return True
@@ -519,10 +565,15 @@ class Project:
             if missing_table:
                 return False
 
-            reload_ctx = ApplicationContext(project_root=self.root, config_path=cfg_file)
+            reload_ctx = ApplicationContext(
+                project_root=self.root,
+                config_path=cfg_file,
+                allow_plugins=self._allow_plugins,
+            )
             reloaded_cfg, resolved_cfg_path = resolve_project_configuration(
                 reload_ctx,
                 profile=self._profile,
+                allow_plugins=self._allow_plugins,
             )
             self._apply_reloaded_config(reloaded_cfg, resolved_cfg_path)
             return found
@@ -1033,22 +1084,41 @@ class Project:
                 raw_override=parsed_toml,
                 validate_semantics=False,
                 project_root=self.root,
+                allow_plugins=self._allow_plugins,
             )
 
             test_registry = ContractRegistry(discover_entrypoints=True)
             if candidate_cfg.plugins:
+                require_plugin_trust(
+                    candidate_cfg.plugins,
+                    allow_plugins=self._allow_plugins,
+                    resource=str(cfg_file),
+                )
                 from buttress.plugins.loader import PluginLoader
                 loader = PluginLoader(registry=test_registry, project_root=self.root)
                 loader.load_all(candidate_cfg.plugins)
 
-            validate_configuration_semantics(candidate_cfg, config_path=cfg_file, registry=test_registry)
+            validate_configuration_semantics(
+                candidate_cfg,
+                config_path=cfg_file,
+                registry=test_registry,
+                allow_plugins=self._allow_plugins,
+            )
 
             # Persist atomically preserving comments and unrelated TOML sections
             atomic_update_toml_preserving_comments(cfg_file, normalized)
 
             # Reload active runtime project config cleanly preserving active profile
-            reload_ctx = ApplicationContext(project_root=self.root, config_path=cfg_file)
-            reloaded_cfg, cfg_file = resolve_project_configuration(reload_ctx, profile=self._profile)
+            reload_ctx = ApplicationContext(
+                project_root=self.root,
+                config_path=cfg_file,
+                allow_plugins=self._allow_plugins,
+            )
+            reloaded_cfg, cfg_file = resolve_project_configuration(
+                reload_ctx,
+                profile=self._profile,
+                allow_plugins=self._allow_plugins,
+            )
 
             self._apply_reloaded_config(reloaded_cfg, cfg_file)
 

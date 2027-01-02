@@ -26,7 +26,7 @@ from buttress.api import (
 from pathlib import Path
 from buttress.api import Project
 
-project = Project.open(root=Path("."), config=None, profile=None)
+project = Project.open(root=Path("."), config=None, profile=None, allow_plugins=None)
 
 # 1. Incremental scan & coupling inspection
 scan_res = project.scan(force=False)
@@ -54,8 +54,8 @@ sarif_json = project.export_report(format="sarif")
 | Function | Primary Arguments | Returns |
 | --- | --- | --- |
 | `scan_project(root, force=False, ...)` | `root: Path` | `ScanResult` containing graph, modules, imports, and unresolved counts |
-| `build_dependency_graph(root, ...)` | `root: Path` | `DependencyGraph` |
-| `check_project(root, strict=None, ...)` | `root: Path`, optional `strict: bool \| None` | `CheckResult` summarizing contracts, violations, and suppressions (raises `UnresolvedModuleError` when strict mode is active and blocking unresolved imports exist) |
+| `build_dependency_graph(root, ...)` | `root: Path`, optional `allow_plugins: bool \| None` | `DependencyGraph` |
+| `check_project(root, strict=None, allow_plugins=None, ...)` | `root: Path`, optional `strict: bool \| None`, optional `allow_plugins: bool \| None` | `CheckResult` summarizing contracts, violations, and suppressions (raises `UnresolvedModuleError` when strict mode is active and blocking unresolved imports exist, and `ConfigurationError` with `CFG_PLUGINS_UNTRUSTED` if repository plugins are configured without opt-in) |
 | `evaluate_contracts(root, ...)` | `root: Path` | Tuple of `(active_violations, suppressed_violations, EvaluationSummary)` |
 | `check_external_dependencies(root, manifest_path=None, include_optional=True, include_dev=False)` | `root: Path`, sandboxed `manifest_path` | `ExternalCheckResult` (`undeclared_modules`, `uninstalled_modules`) |
 | `synchronize_dependencies(root, dry_run=True)` | `root: Path` | `(proposals_dict, changed_bool)` previewing or applying `[[modules]]` changes |

@@ -28,6 +28,7 @@ def resolve_project_configuration(
     context: ApplicationContext,
     *,
     profile: Optional[str] = None,
+    allow_plugins: Optional[bool] = None,
 ) -> tuple[ButtressConfig, Path]:
     """Resolve and build the final ButtressConfig for the current application context.
 
@@ -45,11 +46,16 @@ def resolve_project_configuration(
             remediation="Provide a non-empty profile name via --profile NAME.",
         )
 
+    effective_allow_plugins = (
+        allow_plugins if allow_plugins is not None else getattr(context, "allow_plugins", None)
+    )
+
     if config_file:
         config = load_config(
             config_file,
             profile=effective_profile,
             project_root=context.project_root,
+            allow_plugins=effective_allow_plugins,
         )
     else:
         if effective_profile:
@@ -94,7 +100,11 @@ def resolve_project_configuration(
         if domain_configs:
             domain_modules = DomainConfigDiscovery.resolve_cross_domain_policies(domain_configs)
             config.modules.extend(domain_modules)
-            validate_configuration_semantics(config, config_file)
+            validate_configuration_semantics(
+                config,
+                config_file,
+                allow_plugins=effective_allow_plugins,
+            )
     except ConfigurationError:
         raise
     except Exception:

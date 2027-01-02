@@ -25,6 +25,7 @@ class ApplicationContext:
     verbose: bool = False
     quiet: bool = False
     strict: bool = True
+    allow_plugins: Optional[bool] = None
     start_time: float = field(default_factory=time.time)
     config: Optional[Any] = None
 

@@ -1,6 +1,6 @@
 # CLI Command Reference
 
-The `buttress` CLI (`src/buttress/cli/entrypoint.py`) is powered by Click and Rich. Global flags such as `--root`, `--config`, `--profile`, `--verbose`, and `--no-cache` are automatically reordered so they behave identically whether placed before or after subcommands:
+The `buttress` CLI (`src/buttress/cli/entrypoint.py`) is powered by Click and Rich. Global flags such as `--root`, `--config`, `--profile`, `--verbose`, `--no-cache`, and `--allow-plugins` are automatically reordered so they behave identically whether placed before or after subcommands:
 
 ```bash
 buttress --root ./services/billing --profile ci check --json
@@ -18,6 +18,7 @@ buttress check --root ./services/billing --profile ci --json
 | `-q`, `--quiet` | Disabled | Suppress informational output; print only violations and errors. |
 | `--no-cache` | Disabled | Bypass reading or writing `.buttress/cache` SQLite entries for this run. |
 | `--cache-dir PATH` | `.buttress/cache` | Override cache directory path relative to root. |
+| `--allow-plugins` | Disabled | Explicitly allow executing repository-defined `plugins = [...]` from configuration (can also be enabled with `BUTTRESS_TRUST_PLUGINS=1`). |
 | `--version` | N/A | Print the installed Buttress version and exit `0`. |
 | `-h`, `--help` | N/A | Show help for root command or any subcommand. |
 

@@ -143,7 +143,7 @@ type = "my_rule"
         encoding="utf-8",
     )
 
-    proj = Project.open(tmp_path)
+    proj = Project.open(tmp_path, allow_plugins=True)
     active, suppressed, summary = proj.check()
 
     assert len(active) == 0

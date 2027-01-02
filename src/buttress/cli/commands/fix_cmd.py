@@ -124,7 +124,12 @@ def fix_cmd(
 
     if scope == "contract" and not contract_filter:
         raise click.UsageError("--scope contract requires the --contract option.")
-    project = Project.open(root=app_ctx.project_root, config=app_ctx.config_path, profile=app_ctx.profile)
+    project = Project.open(
+        root=app_ctx.project_root,
+        config=app_ctx.config_path,
+        profile=app_ctx.profile,
+        allow_plugins=app_ctx.allow_plugins,
+    )
 
     # 1. Handle Undo Mode
     if undo:

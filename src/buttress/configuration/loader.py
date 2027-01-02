@@ -219,6 +219,7 @@ def load_config(
     registry: Optional[ContractRegistry] = None,
     validate_semantics: bool = True,
     project_root: Optional[Path] = None,
+    allow_plugins: Optional[bool] = None,
 ) -> ButtressConfig:
     """Load, merge includes/profiles/env, validate, and return typed ButtressConfig."""
     visited = visited_files or set()
@@ -274,7 +275,12 @@ def load_config(
 
     # Run semantic validation (duplicate contract names, invalid layer structures, etc.)
     if validate_semantics:
-        validate_configuration_semantics(config, config_path=canonical_path, registry=registry)
+        validate_configuration_semantics(
+            config,
+            config_path=canonical_path,
+            registry=registry,
+            allow_plugins=allow_plugins,
+        )
 
     return config
 

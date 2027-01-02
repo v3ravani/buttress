@@ -36,6 +36,7 @@ Please follow these rules when updating this file:
 - [gauravkangale](https://github.com/gauravkangale)
 - [grvd5678](https://github.com/grvd5678)
 - [hcyinnn](https://github.com/hcyinnn)
+- [hemantpranjal007](https://github.com/hemantpranjal007)
 - [HumaaKhann](https://github.com/HumaaKhann)
 - [imunknown0](https://github.com/imunknown0)
 - [ishannkc](https://github.com/ishannkc)

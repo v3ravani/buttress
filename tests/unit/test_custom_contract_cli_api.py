@@ -112,7 +112,7 @@ tier = "restricted"
     runner = CliRunner()
     result = runner.invoke(
         cli,
-        ["--root", str(tmp_path), "contracts", "list", "--json"],
+        ["--root", str(tmp_path), "--allow-plugins", "contracts", "list", "--json"],
     )
     assert result.exit_code == 0
     data = json.loads(result.output)
@@ -158,6 +158,6 @@ type = "pass_rule"
     runner = CliRunner()
     result = runner.invoke(
         cli,
-        ["--root", str(tmp_path), "check"],
+        ["--root", str(tmp_path), "--allow-plugins", "check"],
     )
     assert result.exit_code == 0

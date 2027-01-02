@@ -109,7 +109,11 @@ def check_cmd(
     analysis_service = AnalysisService()
     contract_service = ContractService()
     if config.plugins:
-        contract_service.load_plugins(config.plugins, project_root=ctx.project_root)
+        contract_service.load_plugins(
+            config.plugins,
+            project_root=ctx.project_root,
+            allow_plugins=ctx.allow_plugins,
+        )
     baseline_service = BaselineService()
     info_con = get_output_console(ctx, console)
     report_service = ReportService(console=console)

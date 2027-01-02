@@ -11,15 +11,56 @@ import importlib
 import importlib.util
 import inspect
 import logging
+import os
 import sys
 from pathlib import Path
 from typing import Any, Optional, Sequence, Type
 
 from buttress.contracts.base import BaseContract, ContractBase
 from buttress.contracts.registry import ContractRegistry
-from buttress.domain.exceptions import PluginError, PluginLoadError, SecurityTraversalError
+from buttress.domain.exceptions import (
+    ConfigurationError,
+    PluginError,
+    PluginLoadError,
+    SecurityTraversalError,
+)
 
 logger = logging.getLogger(__name__)
+
+TRUST_PLUGINS_ENV_VAR = "BUTTRESS_TRUST_PLUGINS"
+_TRUTHY_ENV_VALUES = frozenset({"1", "true", "yes"})
+
+
+def is_plugin_execution_allowed(allow_plugins: Optional[bool] = None) -> bool:
+    """Return whether repository-defined plugin execution is explicitly trusted."""
+    if allow_plugins is not None:
+        return bool(allow_plugins)
+    raw = os.environ.get(TRUST_PLUGINS_ENV_VAR, "")
+    return raw.strip().lower() in _TRUTHY_ENV_VALUES
+
+
+def require_plugin_trust(
+    plugins: Sequence[str],
+    *,
+    allow_plugins: Optional[bool] = None,
+    resource: Optional[str] = None,
+) -> None:
+    """Raise ConfigurationError if plugins are configured without explicit opt-in."""
+    if not plugins or is_plugin_execution_allowed(allow_plugins):
+        return
+    plugin_list = ", ".join(str(p) for p in plugins)
+    raise ConfigurationError(
+        f"Repository configuration declares plugins ({plugin_list}), "
+        "but executing repository-defined plugins is disabled by default.",
+        error_code="CFG_PLUGINS_UNTRUSTED",
+        resource=resource,
+        details={"plugins": list(plugins)},
+        remediation=(
+            "Review the configured plugin files/modules and re-run with "
+            f"'--allow-plugins', set {TRUST_PLUGINS_ENV_VAR}=1, or pass "
+            "allow_plugins=True to the Python API."
+        ),
+    )
 
 
 class PluginLoader:

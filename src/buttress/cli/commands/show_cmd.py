@@ -43,8 +43,14 @@ def show(
     effective_root = project_path if project_path != Path(".") else (app_ctx.project_root if app_ctx else project_path)
     effective_config = config or (app_ctx.config_path if app_ctx else None)
     effective_profile = app_ctx.profile if app_ctx else None
+    effective_allow_plugins = app_ctx.allow_plugins if app_ctx else None
     try:
-        project = Project.open(root=effective_root, config=effective_config, profile=effective_profile)
+        project = Project.open(
+            root=effective_root,
+            config=effective_config,
+            profile=effective_profile,
+            allow_plugins=effective_allow_plugins,
+        )
     except ButtressError as exc:
         exit_code, title = get_exit_code_and_title(exc)
         err_console.print(f"[bold red]{title}:[/bold red] {escape(str(exc))}")

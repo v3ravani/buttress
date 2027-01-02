@@ -56,7 +56,7 @@ severity = "ERROR"
         encoding="utf-8",
     )
 
-    config = load_config(config_file)
+    config = load_config(config_file, allow_plugins=True)
     assert config.plugins == ["custom_rule.py"]
     assert len(config.contracts) == 1
     assert config.contracts[0]["name"] == "My Custom Architecture Rule"
@@ -94,7 +94,7 @@ max_threshold = 10
     )
 
     with pytest.raises(ConflictingConfigurationError, match="requires field 'target_tier'"):
-        load_config(config_file)
+        load_config(config_file, allow_plugins=True)
 
 
 def test_unknown_custom_contract_type_raises_unknown_type(tmp_path: Path) -> None:
@@ -144,4 +144,4 @@ forbidden_modules = ["b"]
     )
 
     with pytest.raises(ConflictingConfigurationError, match="Duplicate contract name detected"):
-        load_config(config_file)
+        load_config(config_file, allow_plugins=True)
