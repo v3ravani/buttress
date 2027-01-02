@@ -170,13 +170,22 @@ class RemoveUnusedForbiddenImportRule(BaseRemediationRule):
         )
         source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
 
+        # Usage checks need the local binding, but the explanation should name the import.
+        display_name = target_sym
+        if isinstance(node, ast.Import):
+            alias = SourceCodeTransformer._find_matching_alias(
+                node, target_sym, target_module=finding.target_module, message=finding.message
+            )
+            if alias is not None:
+                display_name = alias.name
+
         return RemediationProposal(
             proposal_id=f"prop_{finding.id}_{self.rule_id}",
             finding_id=finding.id,
             rule_id=self.rule_id,
             rule_name=self.name,
             fixability=FixabilityStatus.AUTOMATIC,
-            explanation=f"Prohibited import '{target_sym}' is completely unused in '{rel_path.as_posix()}' and can be safely removed.",
+            explanation=f"Prohibited import '{display_name}' is completely unused in '{rel_path.as_posix()}' and can be safely removed.",
             safety=self.safety,
             file_path=rel_path.as_posix(),
             source_hash_before=source_hash,
