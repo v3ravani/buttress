@@ -39,7 +39,7 @@ Active Findings ---> Rule Matching (RemediationRuleRegistry)
 | `wrap_type_checking_guard` | `WrapTypeCheckingGuardRule` | Matches imports referenced exclusively inside type annotations or quoted types, wrapping them cleanly under `if TYPE_CHECKING:` and injecting `from typing import TYPE_CHECKING` if absent. |
 | `replace_with_public_facade` | `ReplaceWithPublicFacadeRule` | Rewrites imports targeting private internal submodules to import directly from the module's public facade when a public export mapping exists. |
 | `module_policy_deprecation` | `ModulePolicyDeprecationRule` | Flags deprecated dependencies configured in `[[modules]]` / global `deprecated_dependencies` and suggests or applies migration replacements when structured guidance is supplied. |
-| `lazy_import_wrapper` | `LazyImportWrapperRule` | Relocates module-level violating imports into local function scopes when symbol usage is confined cleanly to function bodies, breaking module-load import cycles. |
+| `lazy_import_wrapper` | `LazyImportWrapperRule` | Moves a module-level import into a single function to break an import cycle when only that function's body uses the symbol. On Python 3.12+, references in type parameter bounds or constraints prevent this move. |
 | `remove_stale_ignore_comment` | `RemoveStaleIgnoreCommentRule` | Removes obsolete `# buttress: ignore` inline comments whose underlying violation no longer fires cleanly keeping codebases free of dead exemptions. |
 
 ## 3. Proposal Classification & Conflict Resolution

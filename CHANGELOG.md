@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   shares a line with another statement.
 - Account for variadic parameter annotations in synchronous and
   asynchronous functions during lazy import analysis.
+- Keep imports used in PEP 695 type parameter bounds or constraints
+  at module level during lazy import remediation (#312).
 
 ### Added
 - **Local LSP diagnostic adapter foundation (#5)**: Reuse project analysis for local, UTF-16 LSP diagnostic notifications, stale URI clearing and cancellation. This independent integration does not add a watch mode or full language server command. See [adapter documentation](docs/lsp-diagnostics.md).

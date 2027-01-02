@@ -1,6 +1,7 @@
 """Unit tests for built-in architectural remediation rules."""
 
 import ast
+import sys
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from buttress.remediation.rules.builtin import (
     ReplaceWithPublicFacadeRule,
     WrapTypeCheckingGuardRule,
 )
+from buttress.remediation.rules.builtin.lazy_import_wrapper import FunctionUsageFinder
 
 
 @pytest.fixture
@@ -340,6 +342,39 @@ def test_lazy_import_wrapper_rule_rejects_default_arg_usage(tmp_path: Path, mock
 
     proposal = rule.evaluate(finding, mock_context)
     assert proposal.fixability == FixabilityStatus.MANUAL
+
+
+@pytest.mark.skipif(sys.version_info < (3, 12), reason="PEP 695 syntax requires Python 3.12+")
+@pytest.mark.parametrize("prefix", ["def", "async def"])
+@pytest.mark.parametrize("type_param", ["T: Helper", "T: (int, Helper)"], ids=["bound", "constraints"])
+def test_lazy_import_wrapper_rejects_type_parameter_references(
+    tmp_path: Path, mock_context, prefix: str, type_param: str
+):
+    source = (
+        "from pkg.bad import Helper\n\n"
+        f"{prefix} foo[{type_param}](x: T) -> T:\n"
+        "    return Helper(x)\n"
+    )
+    finder = FunctionUsageFinder("Helper")
+    finder.visit(ast.parse(source))
+    assert finder.used_outside_functions
+
+    (tmp_path / "mod.py").write_text(source, encoding="utf-8")
+    finding = Finding(
+        id="f_type_param",
+        rule_name="forbidden",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden import of pkg.bad",
+        location=SourceLocation(file_path=Path("mod.py"), line=1, column=0),
+        import_chain=("mod", "pkg.bad"),
+    )
+
+    rule = LazyImportWrapperRule()
+    assert not rule.can_remediate(finding, mock_context)
+    proposal = rule.evaluate(finding, mock_context)
+    assert proposal.fixability == FixabilityStatus.MANUAL
+    assert not proposal.edits
 
 
 def test_ast_utils_detects_default_argument_references():

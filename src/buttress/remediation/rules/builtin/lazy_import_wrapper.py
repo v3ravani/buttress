@@ -147,7 +147,7 @@ class FunctionUsageFinder(ast.NodeVisitor):
         return any(self.target_symbol in scope for scope in self._scopes)
 
     def _visit_function(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        # Decorators, default arguments, and annotations execute at definition time (module import time)
+        # Visit the signature before entering the function body's local scope.
         for dec in node.decorator_list:
             self.visit(dec)
         for default in node.args.defaults + [d for d in node.args.kw_defaults if d]:
@@ -163,6 +163,11 @@ class FunctionUsageFinder(ast.NodeVisitor):
         for arg in args:
             if arg.annotation:
                 self.visit(arg.annotation)
+
+        # PEP 695 bounds and constraints cannot see imports local to the body.
+        if hasattr(node, "type_params"):
+            for type_param in node.type_params:
+                self.visit(type_param)
 
         local_names, explicit_globals = self._collect_scope_bindings(node)
         if self.target_symbol in explicit_globals:
@@ -364,7 +369,7 @@ class LazyImportWrapperRule(BaseRemediationRule):
                 fixability=FixabilityStatus.MANUAL,
                 explanation=(
                     f"Symbol '{target_sym}' is referenced at module-level scope. "
-                    "Cannot be lazily deferred into a function without causing NameError at import time."
+                    "Moving the import into a function could leave this reference undefined."
                 ),
             )
 
