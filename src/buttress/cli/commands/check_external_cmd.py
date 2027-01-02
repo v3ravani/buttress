@@ -10,6 +10,7 @@ from typing import Optional
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.analysis.manifest_parser import DeclaredDependencies, ManifestParser
@@ -90,14 +91,14 @@ def check_external_cmd(
         matching = [w for w in config.workspaces if w.name == workspace]
         if not matching:
             known = [w.name for w in config.workspaces]
-            err_console.print(f"[bold red]Workspace Error:[/bold red] Workspace '{workspace}' not found in configuration. Available: {known}")
+            err_console.print(f"[bold red]Workspace Error:[/bold red] Workspace '{escape(workspace)}' not found in configuration. Available: {escape(str(known))}")
             sys.exit(2)
         ws_root = (ctx.project_root / matching[0].path).resolve()
 
     try:
         scan_result = analysis_service.scan_project(ctx, config, workspace=workspace)
     except ValueError as exc:
-        err_console.print(f"[bold red]Workspace Error:[/bold red] {exc}")
+        err_console.print(f"[bold red]Workspace Error:[/bold red] {escape(str(exc))}")
         sys.exit(2)
 
     declared_deps_override: Optional[DeclaredDependencies] = None
@@ -133,7 +134,7 @@ def check_external_cmd(
         if output_file:
             output_file.parent.mkdir(parents=True, exist_ok=True)
             output_file.write_text(json_str, encoding="utf-8")
-            info_con.print(f"Report saved to [green]{output_file}[/green]")
+            info_con.print(f"Report saved to [green]{escape(str(output_file))}[/green]")
         else:
             click.echo(json_str)
         sys.exit(1 if failed else 0)
@@ -143,21 +144,21 @@ def check_external_cmd(
         out_con.print("\n[bold cyan]Third-Party External Dependency Check[/bold cyan]\n")
         if check_result.manifest_sources:
             manifest_list = ", ".join(check_result.manifest_sources)
-            out_con.print(f"[dim]Inspected manifests: {manifest_list}[/dim]\n")
+            out_con.print(f"[dim]Inspected manifests: {escape(manifest_list)}[/dim]\n")
 
         table = Table(header_style="bold cyan")
         table.add_column("Category", style="yellow")
         table.add_column("Packages / Modules")
 
         table.add_row("Declared Dependencies", f"{len(check_result.declared_dependencies)} packages" if check_result.declared_dependencies else "[dim]<none>[/dim]")
-        table.add_row("Used External Modules", ", ".join(check_result.used_external_modules) or "[dim]<none>[/dim]")
+        table.add_row("Used External Modules", escape(", ".join(check_result.used_external_modules)) or "[dim]<none>[/dim]")
         table.add_row(
             "Undeclared Modules",
-            f"[bold red]{', '.join(check_result.undeclared_modules)}[/bold red]" if check_result.undeclared_modules else "[green]None[/green]",
+            f"[bold red]{escape(', '.join(check_result.undeclared_modules))}[/bold red]" if check_result.undeclared_modules else "[green]None[/green]",
         )
         table.add_row(
             "Uninstalled Modules",
-            f"[bold red]{', '.join(check_result.uninstalled_modules)}[/bold red]" if check_result.uninstalled_modules else "[green]None[/green]",
+            f"[bold red]{escape(', '.join(check_result.uninstalled_modules))}[/bold red]" if check_result.uninstalled_modules else "[green]None[/green]",
         )
 
         out_con.print(table)
@@ -166,14 +167,14 @@ def check_external_cmd(
             out_con.print("\n[bold red]Undeclared External Dependencies Found:[/bold red]")
             for mod in check_result.undeclared_modules:
                 occ_list = check_result.occurrences.get(mod, [])
-                out_con.print(f"  • [bold red]{mod}[/bold red]")
+                out_con.print(f"  • [bold red]{escape(mod)}[/bold red]")
                 for occ in occ_list[:5]:
                     f_path = occ.get("file_path", "")
                     line = occ.get("line", 0)
-                    out_con.print(f"    [dim]imported by {occ.get('source_module')} at {f_path}:{line}[/dim]")
+                    out_con.print(f"    [dim]imported by {escape(str(occ.get('source_module')))} at {escape(str(f_path))}:{line}[/dim]")
                 if len(occ_list) > 5:
                     out_con.print(f"    [dim]... and {len(occ_list) - 5} more locations[/dim]")
-                out_con.print(f"    [cyan]Remediation: Add '{mod}' to pyproject.toml dependencies or requirements.txt[/cyan]\n")
+                out_con.print(f"    [cyan]Remediation: Add '{escape(mod)}' to pyproject.toml dependencies or requirements.txt[/cyan]\n")
 
         if failed:
             out_con.print("[bold red]✗ External dependency check failed.[/bold red]\n")
@@ -195,6 +196,6 @@ def check_external_cmd(
             output_file.write_text(rendered, encoding="utf-8")
             if output_file.suffix.lower() != ".json":
                 (console if failed else info_con).print(rendered)
-            info_con.print(f"Report saved to [green]{output_file}[/green]")
+            info_con.print(f"Report saved to [green]{escape(str(output_file))}[/green]")
 
         sys.exit(1 if failed else 0)

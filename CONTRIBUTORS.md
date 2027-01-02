@@ -30,6 +30,7 @@ Please follow these rules when updating this file:
 - [danishcodepy](https://github.com/danishcodepy)
 - [EnternalBlue07](https://github.com/EnternalBlue07)
 - [ff66ccff](https://github.com/ff66ccff)
+- [FranciscoZanonDP](https://github.com/FranciscoZanonDP)
 - [gagankishoreint-glitch](https://github.com/gagankishoreint-glitch)
 - [gauravkangale](https://github.com/gauravkangale)
 - [grvd5678](https://github.com/grvd5678)
@@ -64,3 +65,4 @@ Please follow these rules when updating this file:
 - [surya57596](https://github.com/surya57596)
 - [VanshikaChauhan4](https://github.com/VanshikaChauhan4)
 - [wanwujiehuyi-web](https://github.com/wanwujiehuyi-web)
+- [wuqi296441342](https://github.com/wuqi296441342)

@@ -7,6 +7,7 @@ import sys
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.application.context import ApplicationContext
@@ -44,7 +45,7 @@ def cache_status(ctx: ApplicationContext) -> None:
     info_con.print("\n[bold cyan]Buttress Analysis Cache Status[/bold cyan]\n")
 
     if not cache_dir.exists():
-        info_con.print(f"Cache location: [yellow]{cache_dir}[/yellow] (Not yet created / empty)\n")
+        info_con.print(f"Cache location: [yellow]{escape(str(cache_dir))}[/yellow] (Not yet created / empty)\n")
         return
 
     # Get cache metrics from manager
@@ -58,7 +59,7 @@ def cache_status(ctx: ApplicationContext) -> None:
     table.add_column("Property", style="yellow")
     table.add_column("Value", overflow="fold")
 
-    table.add_row("Cache Directory", str(cache_dir))
+    table.add_row("Cache Directory", escape(str(cache_dir)))
     table.add_row("Cached Source Files (SQLite)", str(stats.get("file_count", 0)))
     table.add_row("Cached Graph Snapshots", str(stats.get("graph_snapshot_count", 0)))
     table.add_row("Total Files", str(len(cache_files)))
@@ -87,11 +88,11 @@ def cache_clear(ctx: ApplicationContext, clear_all: bool) -> None:
         try:
             shutil.rmtree(cache_dir)
         except OSError as exc:
-            Console(stderr=True).print(f"\n[bold red]Error:[/bold red] Failed to clear cache at {cache_dir}: {exc}\n")
+            Console(stderr=True).print(f"\n[bold red]Error:[/bold red] Failed to clear cache at {escape(str(cache_dir))}: {escape(str(exc))}\n")
             sys.exit(5)
-        info_con.print(f"\n[bold green]✓ Successfully cleared cache at {cache_dir}[/bold green]\n")
+        info_con.print(f"\n[bold green]✓ Successfully cleared cache at {escape(str(cache_dir))}[/bold green]\n")
     else:
-        info_con.print(f"\n[yellow]Cache at {cache_dir} is already clean.[/yellow]\n")
+        info_con.print(f"\n[yellow]Cache at {escape(str(cache_dir))} is already clean.[/yellow]\n")
 
 
 @cache_group.command(name="verify")
@@ -101,7 +102,7 @@ def cache_verify(ctx: ApplicationContext) -> None:
     _resolve_cache_dir(ctx)
     cache_dir = ctx.cache_dir
     info_con = get_output_console(ctx, console)
-    info_con.print(f"\n[bold cyan]Verifying Cache Integrity: {cache_dir}[/bold cyan]\n")
+    info_con.print(f"\n[bold cyan]Verifying Cache Integrity: {escape(str(cache_dir))}[/bold cyan]\n")
 
     try:
         cache_dir.mkdir(parents=True, exist_ok=True)
@@ -109,16 +110,16 @@ def cache_verify(ctx: ApplicationContext) -> None:
         test_file.write_text("ok", encoding="utf-8")
         test_file.unlink()
     except Exception as exc:
-        Console(stderr=True).print(f"[bold red]✗ Cache verification failed:[/bold red] {exc}\n")
+        Console(stderr=True).print(f"[bold red]✗ Cache verification failed:[/bold red] {escape(str(exc))}\n")
         raise click.exceptions.Exit(5) from exc
 
     db_path = cache_dir / "metadata.sqlite3"
     if db_path.exists():
         mgr = CacheManager(cache_dir, enabled=True)
         if not mgr.verify():
-            Console(stderr=True).print(f"[bold red]✗ Cache database integrity check failed for {db_path}.[/bold red]\n")
+            Console(stderr=True).print(f"[bold red]✗ Cache database integrity check failed for {escape(str(db_path))}.[/bold red]\n")
             raise click.exceptions.Exit(5)
-        info_con.print(f"[bold green]✓ Cache directory and SQLite database ({db_path.name}) verified successfully.[/bold green]\n")
+        info_con.print(f"[bold green]✓ Cache directory and SQLite database ({escape(db_path.name)}) verified successfully.[/bold green]\n")
     else:
         info_con.print("[bold green]✓ Cache directory filesystem read/write verified successfully (no database yet).[/bold green]\n")
 

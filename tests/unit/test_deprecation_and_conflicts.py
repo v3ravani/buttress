@@ -107,6 +107,52 @@ def test_conflict_detector_layers_vs_forbidden() -> None:
     assert "Contradiction between Layers contract 'LayerArch' and Forbidden contract" in conflicts[0]
 
 
+def test_conflict_detector_dedupes_policy_and_detects_sibling_layers() -> None:
+    policy = ModulePolicy(
+        path="app.a",
+        depends_on=("app.b",),
+        cannot_depend_on=("app.b",),
+    )
+    # audit_contracts() supplies the same policy both inside a ModulePolicyContract and via module_policies
+    layers_contract = LayersContract(
+        name="L",
+        layers=[["app.api", "app.cli"], "app.db"],
+    )
+    forbidden_contract = ForbiddenContract(
+        name="F",
+        source_modules=["app.api"],
+        forbidden_modules=["app.db"],
+    )
+    conflicts = ContractAnalyzer.detect_conflicts(
+        contracts=[ModulePolicyContract(policies=[policy]), layers_contract, forbidden_contract],
+        module_policies=[policy],
+    )
+    policy_conflicts = [c for c in conflicts if "Contradiction in module policy 'app.a'" in c]
+    assert len(policy_conflicts) == 1, conflicts
+    sibling_conflicts = [c for c in conflicts if "Layers contract 'L'" in c]
+    assert len(sibling_conflicts) == 1, conflicts
+    assert "'app.api' is ordered above 'app.db'" in sibling_conflicts[0]
+
+
+def test_conflict_detector_detects_dimension_layers_vs_forbidden() -> None:
+    # Dimensions-only LayersContract: l_c.layers is empty, so the conflict must come from dimension_defs.
+    layers_contract = LayersContract(
+        name="Planes",
+        dimensions={"Technical": {"layers": ["app.ui", "app.store"]}},
+    )
+    forbidden_contract = ForbiddenContract(
+        name="NoStoreFromUi",
+        source_modules=["app.ui"],
+        forbidden_modules=["app.store"],
+    )
+    conflicts = ContractAnalyzer.detect_conflicts(
+        contracts=[layers_contract, forbidden_contract]
+    )
+    assert len(conflicts) == 1, conflicts
+    assert "Layers contract 'Planes' (dimension 'Technical')" in conflicts[0]
+    assert "'app.ui' is ordered above 'app.store'" in conflicts[0]
+
+
 def test_ineffective_contract_detector() -> None:
     forbidden = ForbiddenContract(
         name="DeadContract",

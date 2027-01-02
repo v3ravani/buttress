@@ -75,10 +75,10 @@ def contracts_list(
             if profile:
                 raise
             if not as_json:
-                err_console.print(f"[yellow]Warning: Could not load project plugins from {found_cfg.name}.[/yellow]")
+                err_console.print(f"[yellow]Warning: Could not load project plugins from {escape(found_cfg.name)}.[/yellow]")
         except Exception as exc:
             if not as_json:
-                err_console.print(f"[yellow]Warning: Could not load project plugins from {found_cfg.name}: {exc}[/yellow]")
+                err_console.print(f"[yellow]Warning: Could not load project plugins from {escape(found_cfg.name)}: {escape(str(exc))}[/yellow]")
     elif profile:
         raise ConfigurationError(
             f"Requested configuration profile '{profile}' cannot be activated because no configuration file was found.",
@@ -180,7 +180,7 @@ def contracts_audit(
         if use_json:
             click.echo(json.dumps({"error": str(exc)}, indent=2))
         else:
-            err_console.print(f"[bold red]Contract Audit Error:[/bold red] {exc}")
+            err_console.print(f"[bold red]Contract Audit Error:[/bold red] {escape(str(exc))}")
         sys.exit(exit_code)
 
     conflicts = audit_res.get("conflicts", [])

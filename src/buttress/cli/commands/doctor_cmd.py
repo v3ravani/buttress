@@ -7,6 +7,7 @@ import sys
 
 import click
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from buttress.application.context import ApplicationContext
@@ -54,17 +55,17 @@ def doctor_cmd(ctx: ApplicationContext) -> None:
             table.add_row(
                 "Configuration",
                 "[bold green]OK[/bold green]",
-                f"{config_file.name} ({len(cfg.contracts)} contracts, {len(cfg.modules)} modules{profile_label})",
+                f"{escape(config_file.name)} ({len(cfg.contracts)} contracts, {len(cfg.modules)} modules{escape(profile_label)})",
             )
         except Exception as e:
             has_failure = True
-            table.add_row("Configuration", "[bold red]FAIL[/bold red]", f"Configuration error in {config_file.name}: {e}")
+            table.add_row("Configuration", "[bold red]FAIL[/bold red]", f"Configuration error in {escape(config_file.name)}: {escape(str(e))}")
     elif ctx.profile:
         has_failure = True
         table.add_row(
             "Configuration",
             "[bold red]FAIL[/bold red]",
-            f"Requested profile '{ctx.profile}' cannot be loaded because no configuration file was found",
+            f"Requested profile '{escape(str(ctx.profile))}' cannot be loaded because no configuration file was found",
         )
     else:
         table.add_row("Configuration", "[yellow]WARNING[/yellow]", "No configuration file found in project root")
@@ -74,13 +75,13 @@ def doctor_cmd(ctx: ApplicationContext) -> None:
     table.add_row(
         "Source Roots",
         "[bold green]OK[/bold green]" if source_roots else "[yellow]WARNING[/yellow]",
-        ", ".join(p.as_posix() for p in source_roots) if source_roots else "None discovered (defaulting to project root)",
+        escape(", ".join(p.as_posix() for p in source_roots)) if source_roots else "None discovered (defaulting to project root)",
     )
 
     # 5. Grimp backend
     try:
         import grimp
-        table.add_row("Grimp Backend", "[bold green]OK[/bold green]", f"Grimp {grimp.__version__}")
+        table.add_row("Grimp Backend", "[bold green]OK[/bold green]", f"Grimp {escape(grimp.__version__)}")
     except ImportError:
         has_failure = True
         table.add_row("Grimp Backend", "[bold red]FAIL[/bold red]", "Grimp dependency not found")
@@ -91,17 +92,17 @@ def doctor_cmd(ctx: ApplicationContext) -> None:
         probe = ctx.cache_dir / ".probe"
         probe.write_text("probe", encoding="utf-8")
         probe.unlink()
-        table.add_row("Cache Access", "[bold green]OK[/bold green]", str(ctx.cache_dir))
+        table.add_row("Cache Access", "[bold green]OK[/bold green]", escape(str(ctx.cache_dir)))
     except Exception as e:
         has_failure = True
-        table.add_row("Cache Access", "[bold red]FAIL[/bold red]", f"Cannot write to cache: {e}")
+        table.add_row("Cache Access", "[bold red]FAIL[/bold red]", f"Cannot write to cache: {escape(str(e))}")
 
     # 7. Git integration
     git_bin = shutil.which("git")
     table.add_row(
         "Git Integration",
         "[bold green]OK[/bold green]" if git_bin else "[yellow]UNAVAILABLE[/yellow]",
-        git_bin or "git binary not found in PATH",
+        escape(git_bin) if git_bin else "git binary not found in PATH",
     )
 
     # 8. Pytest integration
