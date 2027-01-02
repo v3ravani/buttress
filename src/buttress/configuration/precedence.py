@@ -45,7 +45,11 @@ def resolve_project_configuration(
         )
 
     if config_file:
-        config = load_config(config_file, profile=effective_profile)
+        config = load_config(
+            config_file,
+            profile=effective_profile,
+            project_root=context.project_root,
+        )
     else:
         if effective_profile:
             raise ConfigurationError(
