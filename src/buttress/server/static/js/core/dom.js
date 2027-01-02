@@ -68,7 +68,9 @@ export function openConfirmModal({ title, bodyHtml, confirmLabel = "Confirm", da
       btnAccept.removeEventListener("click", onAccept);
       backdrop.removeEventListener("click", onBackdrop);
       document.removeEventListener("keydown", onKey);
-      if (previouslyFocused && document.contains(previouslyFocused)) previouslyFocused.focus();
+      if (previouslyFocused && document.contains(previouslyFocused) && typeof previouslyFocused.focus === "function") {
+        previouslyFocused.focus();
+      }
       resolve(result);
     }
 
