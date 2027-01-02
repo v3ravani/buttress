@@ -207,8 +207,21 @@ def mod_cmd(
                 t_dict = raw
 
             curr_mods = t_dict.get("modules", [])
+            if not isinstance(curr_mods, list):
+                raise ConfigurationError(
+                    f"'modules' in '{config_file}' must be a TOML array.",
+                    resource=str(config_file),
+                )
             initial_len = len(curr_mods)
-            new_mods = [m for m in curr_mods if m.get("path") != target_module]
+            new_mods = []
+            for m in curr_mods:
+                if not isinstance(m, dict):
+                    raise ConfigurationError(
+                        f"Entries in 'modules' in '{config_file}' must be TOML tables.",
+                        resource=str(config_file),
+                    )
+                if m.get("path") != target_module:
+                    new_mods.append(m)
             if len(new_mods) < initial_len:
                 found[0] = True
                 t_dict["modules"] = new_mods

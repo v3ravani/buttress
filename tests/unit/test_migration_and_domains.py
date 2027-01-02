@@ -531,3 +531,49 @@ def test_path_containment_fails_closed_on_resolve_errors(
         assert base_calls == 2
         monkeypatch.undo()
 
+
+def test_import_linter_migration_rejects_unclosed_optional_group() -> None:
+    from buttress.configuration.migration import migrate_import_linter_ini
+
+    ini = """
+[importlinter]
+root_package = app
+
+[importlinter:contract:layers]
+name = Layers
+type = layers
+layers =
+    app.web
+    (app.api | app.worker
+"""
+    with pytest.raises(ValueError, match="Unclosed optional layer group"):
+        migrate_import_linter_ini(ini)
+
+
+def test_import_linter_migration_avoids_generated_contract_name_collision() -> None:
+    from buttress.configuration.migration import migrate_import_linter_ini
+
+    ini = """
+[importlinter]
+root_package = app
+
+[importlinter:contract:cycles]
+name = Cycles
+type = acyclic_siblings
+ancestors =
+    app.a
+    app.b
+
+[importlinter:contract:explicit]
+name = Cycles (app.b)
+type = independence
+modules =
+    app.x
+    app.y
+"""
+    migrated = migrate_import_linter_ini(ini)
+    names = [c["name"] for c in migrated["contracts"]]
+    assert len(names) == len(set(names))
+    assert "Cycles" in names
+    assert "Cycles (app.b)" in names
+    assert "Cycles (app.b) #2" in names

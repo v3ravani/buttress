@@ -54,12 +54,7 @@ def _validate_and_get_target_dict(
 
 def _discover_domain_module_paths(project_root: Path) -> set[str]:
     """Return canonical module paths declared in decentralized domain.toml files."""
-    try:
-        domain_configs = DomainConfigDiscovery.discover_domains(project_root)
-    except ConfigurationError:
-        raise
-    except Exception:
-        return set()
+    domain_configs = DomainConfigDiscovery.discover_domains(project_root)
     return {
         mod.path
         for domain in domain_configs
@@ -144,20 +139,39 @@ class SyncService:
                 create_missing=False,
             )
             existing_modules = target_dict.get("modules", [])
+            if not isinstance(existing_modules, list):
+                raise ConfigurationError(
+                    f"'modules' in '{config_path}' must be a TOML array.",
+                    resource=str(config_path),
+                    remediation="Define 'modules' as an array of tables ([[modules]]).",
+                )
             changed = False
             new_modules_list: list[dict[str, Any]] = []
             seen_paths: set[str] = set()
 
-            for mod_item in existing_modules:
+            for index, mod_item in enumerate(existing_modules):
                 if not isinstance(mod_item, dict):
-                    continue
+                    raise ConfigurationError(
+                        f"Entry {index} in 'modules' in '{config_path}' must be a TOML table.",
+                        resource=str(config_path),
+                        remediation="Define each module entry as a TOML table under [[modules]].",
+                    )
                 path = mod_item.get("path")
                 entry = mod_item.copy()
                 if isinstance(path, str):
                     seen_paths.add(path)
                     if path in proposals:
                         new_deps = proposals[path]
-                        old_deps = sorted(entry.get("depends_on", []))
+                        raw_depends = entry.get("depends_on", [])
+                        if not isinstance(raw_depends, list) or not all(
+                            isinstance(dep, str) for dep in raw_depends
+                        ):
+                            raise ConfigurationError(
+                                f"'depends_on' for module '{path}' in '{config_path}' must be a list of strings.",
+                                resource=str(config_path),
+                                remediation="Set 'depends_on' to an array of module name strings.",
+                            )
+                        old_deps = sorted(raw_depends)
                         if old_deps != new_deps:
                             entry["depends_on"] = new_deps
                             changed = True

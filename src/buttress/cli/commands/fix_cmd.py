@@ -261,7 +261,7 @@ def fix_cmd(
                 f"behavioral changes or requiring attention."
             )
             for p in review_required:
-                console.print(f"  [yellow]?[/yellow] {escape(str(p.file_path))}: {escape(str(p.explanation))} [dim]({p.safety.value})[/dim]")
+                console.print(f"  [yellow]?[/yellow] {escape(str(p.file_path))}: {escape(str(p.explanation))} [dim]({escape(p.safety.value)})[/dim]")
 
             if yes:
                 console.print(

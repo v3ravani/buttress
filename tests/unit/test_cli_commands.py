@@ -939,6 +939,22 @@ path = "app.ci_only"
         assert result.exit_code == 3, result.output
         assert "Configuration Conflict" in result.output
 
+    @pytest.mark.parametrize(
+        "content",
+        ['modules = "invalid"\n', 'modules = ["not-a-table"]\n'],
+    )
+    def test_mod_delete_rejects_malformed_modules_field(
+        self, cli_runner: CliRunner, tmp_path: Path, content: str
+    ) -> None:
+        cfg = tmp_path / "buttress.toml"
+        cfg.write_text(content, encoding="utf-8")
+        result = cli_runner.invoke(
+            cli,
+            ["--root", str(tmp_path), "--config", str(cfg), "mod", "delete", "pkg.a"],
+        )
+        assert result.exit_code == 3, result.output
+        assert cfg.read_text(encoding="utf-8") == content
+
 
 class TestRichMarkupEscapeIssue309:
     def test_config_validate_escapes_error_and_remediation(

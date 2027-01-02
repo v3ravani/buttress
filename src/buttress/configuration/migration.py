@@ -57,6 +57,8 @@ def _parse_layers(raw_val: str) -> tuple[list[str | list[str]], list[str]]:
                 optional.append(name)
             if name:
                 group.append(name)
+        if in_optional_group:
+            raise ValueError(f"Unclosed optional layer group in '{cleaned}'.")
         if not group:
             continue
         layers.append(group[0] if len(group) == 1 else group)
@@ -87,6 +89,13 @@ def migrate_import_linter_ini(ini_content: str) -> dict[str, Any]:
             buttress_config["include_external"] = il_sec.getboolean("include_external_packages")
 
     # Contracts
+    explicit_contract_names = {
+        parser[s].get("name", s.split(":")[-1]).strip()
+        for s in parser.sections()
+        if s.startswith("importlinter:contract:")
+    }
+    used_contract_names: set[str] = set()
+
     for sec_name in parser.sections():
         if not sec_name.startswith("importlinter:contract:"):
             continue
@@ -169,13 +178,21 @@ def migrate_import_linter_ini(ini_content: str) -> dict[str, Any]:
 
         ancestors = list(dict.fromkeys(c_dict.pop("_ancestors", [])))
         if len(ancestors) <= 1:
+            used_contract_names.add(c_dict["name"])
             buttress_config["contracts"].append(c_dict)
         else:
             for index, ancestor in enumerate(ancestors):
                 expanded = copy.deepcopy(c_dict)
                 expanded["parent_package"] = ancestor
                 if index:
-                    expanded["name"] = f"{c_dict['name']} ({ancestor})"
+                    base_name = f"{c_dict['name']} ({ancestor})"
+                    candidate = base_name
+                    suffix = 2
+                    while candidate in used_contract_names or candidate in explicit_contract_names:
+                        candidate = f"{base_name} #{suffix}"
+                        suffix += 1
+                    expanded["name"] = candidate
+                used_contract_names.add(expanded["name"])
                 buttress_config["contracts"].append(expanded)
 
     return buttress_config

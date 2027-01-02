@@ -796,7 +796,7 @@ class TestPublicInterfaceContract:
         res_excl = excl_contract.evaluate(graph)
         assert not res_excl.passed
         assert {f.id for f in res_excl.findings} == {
-            "exclusive_interface_breach_myapp.caller_myapp.api.internal",
+            "exclusive_interface_breach_myapp.caller_myapp.api.internal_PublicService",
             "exclusive_interface_breach_myapp.caller_myapp.api.helpers",
         }
         assert all("Import from 'myapp.api'" in (f.guidance or "") for f in res_excl.findings)
@@ -1121,7 +1121,38 @@ def test_exclusive_interface_blocks_public_symbol_from_internal_submodule():
         public_interface=["pub_fn"],
         exclusive=True,
     ).evaluate(graph)
-    assert [f.id for f in pi_res.findings] == ["exclusive_interface_breach_client_pkg.internal"]
+    assert [f.id for f in pi_res.findings] == ["exclusive_interface_breach_client_pkg.internal_pub_fn"]
+
+    multi_sym_graph = DependencyGraph.from_import_statements(
+        [
+            ImportStatement(
+                source_module="client",
+                target_module="pkg.internal",
+                kind=ImportKind.FROM,
+                imported_symbol="pub_a",
+                location=SourceLocation(Path("client.py"), 1, 0),
+            ),
+            ImportStatement(
+                source_module="client",
+                target_module="pkg.internal",
+                kind=ImportKind.FROM,
+                imported_symbol="pub_b",
+                location=SourceLocation(Path("client.py"), 2, 0),
+            ),
+        ],
+        extra_nodes={"pkg"},
+    )
+    multi_res = PublicInterfaceContract(
+        name="PI",
+        module_path="pkg",
+        public_interface=["pub_a", "pub_b"],
+        exclusive=True,
+    ).evaluate(multi_sym_graph)
+    assert {f.id for f in multi_res.findings} == {
+        "exclusive_interface_breach_client_pkg.internal_pub_a",
+        "exclusive_interface_breach_client_pkg.internal_pub_b",
+    }
+    assert len({f.fingerprint for f in multi_res.findings}) == 2
 
     pi_exposed = PublicInterfaceContract(
         name="PI",

@@ -91,7 +91,7 @@ The local server enforces loopback `Host` validation, loopback `Origin` CSRF val
 | `PUT /api/v1/contracts/{contract_name}` | JSON contract body | Update contract fields and validate schema/severity (`200` / `400`) |
 | `DELETE /api/v1/contracts/{contract_name}` | Path: `contract_name` | Remove root-defined contract (`200` or `404`; contracts defined only in `includes` or active profiles are not deleted) |
 | `POST /api/v1/check` | Optional `{ "apply_baseline": bool }` | Evaluate contracts and return `passed`, `active_count`, `suppressed_count`, `violations` |
-| `GET /api/v1/violations/{finding_id}` | Path: `finding_id` | Diagnostic view (`rule_name`, `severity`, `importer`, `imported`, `import_chain`, `message`, `location`) |
+| `GET /api/v1/violations/{finding_id}` | Path: `finding_id` | Diagnostic view (`rule_name`, `severity`, `importer`, `imported`, `dependency_chain`, `message`, `location`, `remediation_hint`, `is_suppressed`) |
 
 ### Dependencies, Remediation, Verification & Settings Endpoints
 
@@ -102,14 +102,14 @@ The local server enforces loopback `Host` validation, loopback `Origin` CSRF val
 | `GET /api/v1/remediations/rules` | None | List registered built-in and entry-point remediation rules |
 | `GET /api/v1/remediations/plan` | `?scope=project|file|contract|violation&file=&contract=&rule=&include_stale=true|false` | Compute proposals, AST diffs, `safe_eligible_proposals_count`, and conflict reports (`400` on invalid scope, `422` `ANALYSIS_INCOMPLETE` on strict unresolved imports) |
 | `GET /api/v1/remediations/preview/{finding_id}` | Path: `finding_id` | Preview unified diff and line-change counts for one finding (`404` when missing, `422` `ANALYSIS_INCOMPLETE` on strict unresolved imports) |
-| `POST /api/v1/remediations/apply` | JSON `{ "scope": ..., "selected_proposal_ids": [...], "safe_only": bool, "include_stale": bool }` | Execute transactional patch batch + verification (`200` / `400` / `403` / `409` / `422` `ANALYSIS_INCOMPLETE`) |
+| `POST /api/v1/remediations/apply` | JSON `{ "finding_id": "...", "scope": "project|file|contract|violation", "file": "...", "contract": "...", "rule": "...", "selected_proposal_ids": [...], "safe_only": bool, "include_stale": bool }` | Execute transactional patch batch + verification (`file` required when `scope` is `file`, `contract` required when `scope` is `contract`; `200` / `400` / `403` / `409` / `422` `ANALYSIS_INCOMPLETE`) |
 | `GET /api/v1/remediations/history` | None | Return `TransactionRecord` list sorted newest first |
 | `POST /api/v1/remediations/undo` | JSON `{ "tx_id": "..." }` | Restore pre-fix backups atomically and mark transaction rolled back |
-| `GET /api/v1/baseline` | None | Read current `buttress.baseline.json` metadata and entry counts |
-| `POST /api/v1/baseline` | JSON `{ "update": bool }` | Create or refresh baseline file atomically |
+| `GET /api/v1/baseline` | None | Read active baseline metadata (`exists`, `count`, `created_at`, `baseline_file`, `entries`) |
+| `POST /api/v1/baseline` | None (body ignored) | Create or refresh active baseline file atomically (`status`, `count`, `baseline_file`, `entries`) |
 | `GET /api/v1/baseline/diff` | None | Compare current check results against saved baseline |
-| `GET /api/v1/sync/preview` | None | Preview pending `[[modules]]` `depends_on` proposals and `changed` status |
-| `POST /api/v1/sync/apply` | JSON `{ "prune": bool, "add": bool }` | Write synchronized module policies to `buttress.toml` |
+| `GET /api/v1/sync/preview` | None | Preview pending `[[modules]]` `depends_on` proposals (`proposals`, `changed`, `config_file`) |
+| `POST /api/v1/sync/apply` | None (body ignored) | Write synchronized module policies to the active configuration file (`status`, `changed`, `proposals`, `config_file`) |
 | `GET /api/v1/test-impact` | None | List modified files, impacted modules, and targeted pytest file paths |
 | `GET /api/v1/reports/export` | `?format=json|sarif|dot|mermaid|plain` | Return rendered compliance artifact with download-ready MIME type |
 | `GET /api/v1/settings` | None | Editable schema, current values, active `env_overrides`, and readonly runtime info |

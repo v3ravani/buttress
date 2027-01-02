@@ -115,11 +115,17 @@ class PublicInterfaceContract(BaseContract):
                             contract_type=self.contract_type,
                             source_module=importer,
                             target_module=target_node,
+                            imported_symbol=imported_sym,
                             relative_file_path=site.location.file_path.as_posix(),
+                        )
+                        finding_id = (
+                            f"exclusive_interface_breach_{importer}_{target_node}_{imported_sym}"
+                            if imported_sym
+                            else f"exclusive_interface_breach_{importer}_{target_node}"
                         )
                         findings.append(
                             Finding(
-                                id=f"exclusive_interface_breach_{importer}_{target_node}",
+                                id=finding_id,
                                 rule_name=self.name,
                                 contract_type=self.contract_type,
                                 severity=self.severity,

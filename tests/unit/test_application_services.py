@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from unittest.mock import MagicMock
 
+import pytest
 from rich.console import Console
 
 from buttress.analysis.scanner import ScanResult
@@ -457,3 +458,44 @@ class TestReportService:
         assert dep_map["total_modules"] == 4
         assert "myapp.interfaces" in dep_map["modules"]
         assert "myapp.services" in dep_map["modules"]["myapp.interfaces"]["dependencies"]
+
+
+def test_sync_apply_propagates_unexpected_domain_discovery_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from buttress.application.sync_service import SyncService
+    from buttress.configuration.domain import DomainConfigDiscovery
+
+    cfg = tmp_path / "buttress.toml"
+    cfg.write_text('modules = []\n', encoding="utf-8")
+
+    def _boom(_root: Path) -> list[object]:
+        raise PermissionError("cannot read domain directory")
+
+    monkeypatch.setattr(DomainConfigDiscovery, "discover_domains", _boom)
+
+    with pytest.raises(PermissionError, match="cannot read domain directory"):
+        SyncService().apply_sync(cfg, {"app.a": ["app.b"]}, dry_run=False, project_root=tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected_message"),
+    [
+        ('modules = "invalid"\n', "'modules'"),
+        ('modules = ["not-a-table"]\n', "TOML table"),
+        ('[[modules]]\npath = "app.a"\ndepends_on = "app.b"\n', "'depends_on'"),
+        ('[[modules]]\npath = "app.a"\ndepends_on = [123]\n', "'depends_on'"),
+    ],
+)
+def test_sync_apply_rejects_malformed_modules_and_depends_on(
+    tmp_path: Path, content: str, expected_message: str
+) -> None:
+    from buttress.application.sync_service import SyncService
+    from buttress.domain.exceptions import ConfigurationError
+
+    cfg = tmp_path / "buttress.toml"
+    cfg.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ConfigurationError, match=expected_message):
+        SyncService().apply_sync(cfg, {"app.a": ["app.c"]}, dry_run=False, project_root=tmp_path)
+    assert cfg.read_text(encoding="utf-8") == content

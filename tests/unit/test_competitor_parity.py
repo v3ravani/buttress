@@ -225,5 +225,5 @@ class TestTachParity:
         assert not res.passed
         assert {f.id for f in res.findings} == {
             "interface_breach_app.client.code_app.payments.private_impl_secret_token",
-            "exclusive_interface_breach_app.client.code_app.payments.process",
+            "exclusive_interface_breach_app.client.code_app.payments.process_charge",
         }
