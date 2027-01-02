@@ -835,10 +835,36 @@ class SemanticImportTransformer:
                     redirected = f"import {eff_new_module} as {local_name}"
             else:
                 selected = [matching_alias] if matching_alias else node.names
+                ignored_stmt_lines = set(range(start_line, end_line + 1))
                 sym_parts = []
                 for a in selected:
                     name = new_symbol if new_symbol and a == matching_alias else a.name
                     if not a.asname and name != a.name:
+                        if not cls._other_import_binds_name(
+                            tree, node, remaining, a.name
+                        ):
+                            root_spans = cls.find_attribute_chains(
+                                tree,
+                                a.name,
+                                ignore_lines=ignored_stmt_lines,
+                                source_lines=lines,
+                            )
+                            if root_spans:
+                                return ImportTransformationResult(
+                                    modified_source=source,
+                                    edits=[],
+                                    safety=SafetyClassification.REQUIRES_ATTENTION,
+                                    fixability=FixabilityStatus.BLOCKED,
+                                    bound_name_changed=False,
+                                    references_rewritten=0,
+                                    explanation=(
+                                        f"Cannot safely rename '{a.name}' to '{name}' because "
+                                        f"unrewritten references to '{a.name}' would raise NameError."
+                                    ),
+                                    blocked_reason=(
+                                        f"Dangling references to '{a.name}' after binding change."
+                                    ),
+                                )
                         bound_name_changed = True
                     sym_parts.append(f"{name} as {a.asname}" if a.asname else name)
                 redirected = f"from {eff_new_module} import {', '.join(sym_parts)}"
