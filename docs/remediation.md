@@ -74,6 +74,9 @@ Every generated `RemediationProposal` (`src/buttress/remediation/models.py`) car
 
 ### Terminal CLI (`buttress fix`)
 
+For an unused import such as `import acme.shipping as ship`, the removal proposal names
+`acme.shipping`. The rule still checks for references to the local name `ship` before proposing removal.
+
 ```bash
 # Preview proposals across the entire repository (including stale inline ignores)
 buttress fix

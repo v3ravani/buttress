@@ -52,6 +52,25 @@ def test_remove_unused_forbidden_import_rule_positive(tmp_path: Path, mock_conte
     assert "-import forbidden_dep" in proposal.diff.unified_diff
 
 
+@pytest.mark.parametrize("statement", ["import acme.shipping", "import acme.shipping as ship"])
+def test_unused_import_explanation_names_full_module(tmp_path: Path, mock_context, statement: str):
+    (tmp_path / "mod.py").write_text(f"{statement}\nx = 1\n", encoding="utf-8")
+    finding = Finding(
+        id="unused_shipping",
+        rule_name="forbidden_boundary",
+        contract_type="forbidden",
+        severity=Severity.ERROR,
+        message="Forbidden direct import",
+        location=SourceLocation(file_path=Path("mod.py"), line=1, column=0),
+        import_chain=("mod", "acme.shipping"),
+    )
+
+    proposal = RemoveUnusedForbiddenImportRule().evaluate(finding, mock_context)
+
+    assert proposal.fixability == FixabilityStatus.AUTOMATIC
+    assert "Prohibited import 'acme.shipping'" in proposal.explanation
+
+
 def test_remove_unused_forbidden_import_rule_negative_when_used(tmp_path: Path, mock_context):
     file_p = tmp_path / "pkg" / "mod.py"
     file_p.parent.mkdir()
@@ -629,6 +648,7 @@ def test_shared_root_dotted_alias_rules_with_as_aliases_and_message_targeting(
     assert rem_prop.fixability == FixabilityStatus.AUTOMATIC
     assert rem_prop.diff is not None
     assert rem_prop.diff.modified_content == "import pkg.good\nx = 1\n"
+    assert "Prohibited import 'pkg.bad'" in rem_prop.explanation
 
     # WrapTypeCheckingGuardRule on annotation-only shared-root dotted import
     tc_file = tmp_path / "pkg" / "tc_mod.py"
