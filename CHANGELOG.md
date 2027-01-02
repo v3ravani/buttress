@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Account for variadic parameter annotations in synchronous and
   asynchronous functions during lazy import analysis.
 - Preserve hashes inside quoted requirements include paths while ignoring trailing comments (#365).
+- Keep an explicitly set `ApplicationContext.strict` when resolving project configuration (#378).
 
 ### Added
 - **Explicit Opt-In Gate for Repository-Defined Plugins (#347)**: Repository-defined `plugins = [...]` in `buttress.toml` / `pyproject.toml` are now disabled by default and require explicit opt-in via `--allow-plugins`, `BUTTRESS_TRUST_PLUGINS=1`, or `allow_plugins=True` in the Python API (`Project.open()`, `check_project()`, `scan_project()`, `load_config()`, `validate_configuration_semantics()`). `PUT /api/v1/settings` refuses adding or executing plugins unless the server started with plugin trust enabled. Added regression and integration tests in `tests/unit/test_plugin_opt_in_security.py` and updated `docs/security.md`, `docs/cli.md`, `docs/api-reference.md`, and `docs/contracts.md`.
