@@ -45,7 +45,7 @@ def config_validate(ctx: ApplicationContext) -> None:
         sys.exit(3)
 
     try:
-        config = load_config(config_file, profile=ctx.profile)
+        config = load_config(config_file, profile=ctx.profile, project_root=ctx.project_root)
         validate_configuration_semantics(config, config_file)
         console.print(f"\n[bold green]✓ Configuration file '{escape(config_file.name)}' is valid and syntactically sound.[/bold green]\n")
         sys.exit(0)
